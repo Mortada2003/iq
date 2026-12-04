@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>شركة التداول 3D</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<div id="scene"></div>
+
+<header class="topbar">
+  <div class="brand">🏢 <b>شركة التداول</b></div>
+  <div class="pill" id="status-pill"><span class="dot"></span><span id="status-text">متوقف</span></div>
+  <div class="stat"><small>الحساب</small><b id="acc-name">—</b><span class="badge" id="acc-mode"></span></div>
+  <div class="stat"><small>الرصيد</small><b id="acc-balance">—</b></div>
+  <div class="stat"><small>الإيكويتي</small><b id="acc-equity">—</b></div>
+  <div class="stat"><small>صفقات مفتوحة</small><b id="acc-open">0</b></div>
+  <div class="controls">
+    <select id="sim-speed" title="سرعة المحاكاة">
+      <option value="1">1 شمعة/ث</option>
+      <option value="3" selected>3 شمعة/ث</option>
+      <option value="10">10 شمعة/ث</option>
+    </select>
+    <label class="check"><input type="checkbox" id="sim-fresh"> من الصفر</label>
+    <button id="btn-sim" class="btn ghost">▶ محاكاة</button>
+    <button id="btn-stop" class="btn danger">■ إيقاف</button>
+    <button id="btn-panel" class="btn ghost only-mobile">☰</button>
+  </div>
+</header>
+
+<div id="message" class="message"></div>
+
+<div id="pipeline" class="pipeline hidden">
+  <div class="stage" data-floor="makers"><span>1</span>الصنّاع</div><i>←</i>
+  <div class="stage" data-floor="reviewers"><span>2</span>المراجعين</div><i>←</i>
+  <div class="stage" data-floor="leadership"><span>3</span>القيادة</div><i>←</i>
+  <div class="stage" data-floor="ceo"><span>4</span>المدير</div>
+  <div class="pipe-title" id="pipe-title"></div>
+</div>
+
+<aside class="panel" id="panel">
+  <nav class="tabs">
+    <button data-tab="live" class="active">📡 المباشر</button>
+    <button data-tab="accounts">🔑 الحسابات</button>
+    <button data-tab="floors">🏢 الطوابق</button>
+    <button data-tab="progress">🎓 التقدم</button>
+  </nav>
+
+  <section class="tab active" id="tab-live">
+    <div class="feed-filters">
+      <label class="check"><input type="checkbox" id="f-rejected" checked> الأفكار المرفوضة</label>
+      <label class="check"><input type="checkbox" id="f-shadow"> دروس الأفكار المرفوضة</label>
+    </div>
+    <div id="feed" class="feed"><div class="empty">شغّل حساب أو محاكاة حتى تشوف الشركة تشتغل.</div></div>
+  </section>
+
+  <section class="tab" id="tab-accounts">
+    <form id="acc-form" class="card form" autocomplete="off">
+      <h3 id="form-title">➕ إضافة حساب JustMarkets / MT5</h3>
+      <input type="hidden" name="id">
+      <label>اسم الحساب (لك أنت)<input name="name" placeholder="مثلاً: ديمو التدريب"></label>
+      <div class="row">
+        <label>الوسيط
+          <select name="broker">
+            <option value="JustMarkets">JustMarkets</option>
+            <option value="Other MT5">وسيط MT5 آخر</option>
+          </select>
+        </label>
+        <label>نوع الحساب
+          <select name="kind">
+            <option value="demo">ديمو (أموال وهمية)</option>
+            <option value="real">حقيقي (أموال حقيقية)</option>
+          </select>
+        </label>
+      </div>
+      <label>رقم الحساب (Login)<input name="login" inputmode="numeric" placeholder="مثلاً 2001234567" required dir="ltr"></label>
+      <label>كلمة السر<input name="password" type="password" placeholder="كلمة سر التداول (Master password)" dir="ltr"></label>
+      <label>السيرفر<input name="server" list="servers" placeholder="انسخه بالضبط من إيميل JustMarkets" required dir="ltr"></label>
+      <datalist id="servers">
+        <option value="JustMarkets-Demo">
+        <option value="JustMarkets-Live">
+      </datalist>
+      <label>مسار برنامج MT5 (اختياري)<input name="path" dir="ltr" placeholder="C:\Program Files\JustMarkets MetaTrader 5\terminal64.exe"></label>
+      <p class="hint">🔒 الحساب ينحفظ <b>بس على جهازك</b> بملف <code>accounts.json</code>، وكلمة السر ما تنرسل لأي مكان غير برنامج MT5 اللي على جهازك.</p>
+      <div class="row">
+        <button class="btn primary" type="submit">💾 حفظ الحساب</button>
+        <button class="btn ghost" type="button" id="form-cancel">إلغاء</button>
+      </div>
+      <div class="form-error" id="form-error"></div>
+    </form>
+
+    <div id="acc-list"></div>
+
+    <details class="card help">
+      <summary>❓ شلون أفتح حساب ديمو بـ JustMarkets؟</summary>
+      <ol>
+        <li>ادخل لحسابك بموقع JustMarkets، واختار <b>Open account ← Demo ← MetaTrader 5</b>.</li>
+        <li>راح يوصلك <b>رقم الحساب (Login)</b> و<b>كلمة السر</b> و<b>اسم السيرفر</b>. اكتبهن هنا بالضبط مثل ما وصلن.</li>
+        <li>نزّل MetaTrader 5 من موقع JustMarkets، وافتحه مرة وحدة على الأقل.</li>
+        <li>بـ MT5 شغّل زر <b>Algo Trading</b> حتى يصير أخضر.</li>
+        <li>ارجع هنا واضغط <b>🔌 اختبار</b>. إذا الاتصال نجح، اضغط <b>▶ تشغيل الشركة</b>.</li>
+      </ol>
+    </details>
+  </section>
+
+  <section class="tab" id="tab-floors">
+    <div id="agent-card" class="card agent-card hidden"></div>
+    <div id="floors"></div>
+  </section>
+
+  <section class="tab" id="tab-progress">
+    <div class="card" id="grad"></div>
+    <div class="card"><h3>📊 السجل</h3><div id="track"></div></div>
+    <div class="card"><h3>📂 الصفقات المفتوحة</h3><div id="positions"></div></div>
+  </section>
+</aside>
+
+<div id="toast" class="toast"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

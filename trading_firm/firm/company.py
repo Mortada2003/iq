@@ -85,6 +85,7 @@ class Company:
         self.last_idea = st.get("last_idea", {})
         self.ceo_stats = st.get("ceo", {"proposals": 0, "approved": 0, "rejected": 0})
         self.last_bar = st.get("last_bar", {})
+        self.listeners = []  # callables(kind, data) - used by the 3D dashboard
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -94,6 +95,13 @@ class Company:
     @property
     def risk_officer(self) -> RiskOfficer:
         return self.by_name["RiskOfficer"]
+
+    def emit(self, kind: str, data: dict) -> None:
+        for fn in self.listeners:
+            try:
+                fn(kind, data)
+            except Exception:  # a broken listener must never stop trading
+                pass
 
     def say(self, msg: str) -> None:
         if self.verbose:
@@ -117,6 +125,8 @@ class Company:
     def decide(self, ctx: Context):
         votes = [m.vote(ctx) for m in self.makers]
         direction, score, why = floor_decision(votes, self.cfg)
+        self.emit("scan", {"symbol": ctx.symbol, "time": str(ctx.time), "score": round(score, 3),
+                           "votes": [{"agent": v.agent, "direction": v.direction} for v in votes]})
         if direction == 0:
             return None
         atr = fnum(ctx.row.get("atr"))
@@ -165,6 +175,9 @@ class Company:
             self.last_idea[key] = str(ctx.time)
             self.brain.log_decision(prop)
             self.say(f"[{prop.time}] {prop.symbol} {prop.side} idea ({why}) -> {prop.verdict}")
+            d = prop.to_dict()
+            d["why"] = why
+            self.emit("decision", d)
         self.save()
         return prop
 
@@ -214,17 +227,21 @@ class Company:
                 return
 
     def learn(self, prop: Proposal, r_mult: float, real: bool, when, profit) -> None:
-        lessons = []
+        changes = []  # (agent, what it learned)
         for v in prop.votes:
-            lessons.append(self.by_name[v.agent].learn(prop.symbol, v, prop.direction, r_mult))
+            changes.append((v.agent, self.by_name[v.agent].learn(prop.symbol, v, prop.direction, r_mult)))
         for op in prop.reviews:
-            lessons.append(self.by_name[op.agent].learn(prop.symbol, op, r_mult))
+            changes.append((op.agent, self.by_name[op.agent].learn(prop.symbol, op, r_mult)))
         for op in prop.leaders:
-            lessons.append(self.by_name[op.agent].learn(prop, op, r_mult, real, when))
+            changes.append((op.agent, self.by_name[op.agent].learn(prop, op, r_mult, real, when)))
+        changes = [(a, msg) for a, msg in changes if msg]
         kind = "REAL" if real else "SHADOW"
-        lesson = "; ".join(x for x in lessons if x) or "no change"
+        lesson = "; ".join(msg for _, msg in changes) or "no change"
         head = f"{'WIN ' if r_mult > 0 else 'LOSS'} {r_mult:+.2f}R {kind} {prop.side} {prop.symbol}"
         self.brain.log_outcome(str(when), prop, kind, r_mult, profit, lesson)
         if real or self.cfg.get("_print_shadow_lessons", False):
             self.say(f"  lesson: {head} | {lesson}")
+        self.emit("lesson", {"id": prop.id, "symbol": prop.symbol, "side": prop.side, "kind": kind,
+                             "r": round(r_mult, 3), "profit": profit, "time": str(when),
+                             "changes": [{"agent": a, "text": msg} for a, msg in changes]})
         self.save()

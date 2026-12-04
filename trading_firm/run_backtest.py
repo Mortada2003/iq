@@ -65,10 +65,10 @@ def main(argv=None):
         row = rows[i]
         pts = row.get("spread") or b["spread_points"]
         spread = pts * spec.point
-        for ticket, profit, when in broker.set_bar(row, spread):
+        for ticket, profit, when in broker.set_bar(row, spread, symbol):
             co.on_real_close(ticket, profit, when)
         co.update_shadows(symbol, row)
-        bid, ask = broker.quote()
+        bid, ask = broker.quote(symbol)
         open_n = len(broker.positions)
         ctx = Context(symbol, row["time"], row, rows[i - 1], bid, ask, spec, broker.balance, broker.equity,
                       open_n, open_n, "backtest")

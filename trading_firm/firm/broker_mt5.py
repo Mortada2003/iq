@@ -20,19 +20,21 @@ MODES = {0: "demo", 1: "contest", 2: "real"}
 class MT5Broker:
     def __init__(self, cfg: dict):
         if mt5 is None:
-            raise SystemExit("MetaTrader5 package missing. On Windows run:  pip install MetaTrader5")
+            raise ImportError("MetaTrader5 package missing. It works on Windows only:  pip install MetaTrader5")
         self.cfg = cfg
         self.magic = cfg["magic"]
 
-    def connect(self) -> None:
-        c = self.cfg.get("mt5", {})
+    def connect(self, account: dict = None) -> None:
+        """account: {"login", "password", "server", "path"} - empty fields use the open terminal."""
+        c = account or self.cfg.get("mt5", {})
         kw = {}
         if c.get("path"):
             kw["path"] = c["path"]
         if c.get("login"):
             kw.update(login=int(c["login"]), password=c.get("password", ""), server=c.get("server", ""))
         if not mt5.initialize(**kw):
-            raise SystemExit(f"Could not connect to MT5: {mt5.last_error()}. Is the terminal open and logged in?")
+            raise ConnectionError(f"Could not connect to MT5: {mt5.last_error()}. "
+                                  "Is MetaTrader 5 installed/open and are login, password and server correct?")
 
     def shutdown(self) -> None:
         mt5.shutdown()
@@ -46,7 +48,7 @@ class MT5Broker:
 
     def spec(self, symbol: str) -> SymbolSpec:
         if not mt5.symbol_select(symbol, True):
-            raise SystemExit(f"Symbol {symbol} not found. Check the exact name in Market Watch (e.g. EURUSD.m).")
+            raise ValueError(f"Symbol {symbol} not found. Check the exact name in Market Watch (e.g. EURUSD.m).")
         s = mt5.symbol_info(symbol)
         return SymbolSpec(point=s.point, tick_size=s.trade_tick_size, tick_value=s.trade_tick_value,
                           volume_min=s.volume_min, volume_max=s.volume_max, volume_step=s.volume_step,

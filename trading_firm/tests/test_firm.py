@@ -95,3 +95,102 @@ def test_live_refuses_real_account_without_exam(tmp_path, monkeypatch):
     _, cfgp = cfg_for(tmp_path, allow_real_money=False)
     with pytest.raises(SystemExit, match="allow_real_money"):
         run_live_steps(monkeypatch, cfgp, 5)
+
+
+# ---------------------------------------------------------------- dashboard back-end
+def make_root(tmp_path):
+    cfg, _ = cfg_for(tmp_path)
+    cfg["brain_dir"] = "brain"
+    (tmp_path / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    return tmp_path
+
+
+def wait_for(cond, seconds=60):
+    import time
+    end = time.time() + seconds
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_engine_simulation_emits_events(tmp_path):
+    from firm.engine import Engine
+    e = Engine(make_root(tmp_path))
+    e.sleep = lambda s: e.stop_evt.is_set()          # run as fast as possible
+    e.start_sim(speed=100, fresh=True)
+    assert wait_for(lambda: any(ev["kind"] == "decision" for ev in e.events))
+    assert wait_for(lambda: any(ev["kind"] == "lesson" for ev in e.events))
+    e.stop()
+    snap = e.snapshot()
+    json.dumps(snap, allow_nan=False)                 # must be valid JSON for the browser
+    assert snap["engine"]["status"] == "stopped"
+    assert {f["name"] for f in snap["floors"]["makers"]} == {"TrendMaker", "MomentumMaker", "ReversalMaker",
+                                                              "BreakoutMaker", "BandMaker"}
+    assert snap["ceo"]["proposals"] > 0
+    assert (tmp_path / "brain_sim" / "state.json").exists()
+    assert not (tmp_path / "brain" / "state.json").exists()  # simulation never touches the real brain
+
+
+def test_engine_mt5_demo_and_real_guard(tmp_path):
+    from firm.engine import Engine
+    fake_mt5.reset(trade_mode=0)
+    e = Engine(make_root(tmp_path))
+    e.sleep = lambda s: (fake_mt5.advance(), e.stop_evt.is_set())[1]
+    acc = {"name": "demo", "kind": "demo", "login": "1", "password": "x", "server": "JustMarkets-Demo"}
+    assert e.test_account(acc)["mode"] == "demo"
+    e.start_mt5(acc)
+    assert wait_for(lambda: e.snapshot()["track"].get("demo", {}).get("trades", 0) >= 2, 120)
+    e.stop()
+    # a real account saved as "demo" must be refused
+    fake_mt5.reset(trade_mode=2)
+    e2 = Engine(make_root(tmp_path))
+    e2.start_mt5(acc)
+    assert wait_for(lambda: e2.status == "error")
+    assert "حقيقي" in e2.message
+    # a real account without passing the demo exam must be refused
+    e3 = Engine(make_root(tmp_path))
+    e3.start_mt5({**acc, "kind": "real"})
+    assert wait_for(lambda: e3.status == "error")
+
+
+def test_account_store_hides_password(tmp_path):
+    from firm.accounts import AccountStore
+    s = AccountStore(tmp_path / "accounts.json")
+    a = s.add({"login": "2001234567", "password": "secret", "server": "JustMarkets-Demo", "kind": "demo"})
+    assert "password" not in a and a["has_password"]
+    assert "secret" not in json.dumps(s.list())
+    s.update(a["id"], {"name": "new", "password": ""})
+    assert s.get(a["id"])["password"] == "secret"     # empty password keeps the old one
+    with pytest.raises(ValueError):
+        s.add({"login": "abc", "server": "x"})
+    s.delete(a["id"])
+    assert s.list() == []
+
+
+def test_server_api_and_origin_check(tmp_path):
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    import server
+    app = server.App(make_root(tmp_path))
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        st = json.load(urllib.request.urlopen(base + "/api/state"))
+        assert st["engine"]["status"] == "stopped"
+        html = urllib.request.urlopen(base + "/").read().decode()
+        assert "شركة التداول" in html
+        req = urllib.request.Request(base + "/api/accounts", method="POST", headers={"Content-Type": "application/json"},
+                                     data=json.dumps({"login": "5", "password": "pw", "server": "S"}).encode())
+        assert json.load(urllib.request.urlopen(req))["account"]["login"] == "5"
+        bad = urllib.request.Request(base + "/api/stop", method="POST", headers={"Origin": "http://evil.example"}, data=b"{}")
+        with pytest.raises(urllib.error.HTTPError) as ex:
+            urllib.request.urlopen(bad)
+        assert ex.value.code == 403
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(base + "/../config.json")
+    finally:
+        srv.shutdown()

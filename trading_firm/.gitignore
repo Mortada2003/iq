@@ -2,3 +2,5 @@ brain/
 brain_*/
 __pycache__/
 .pytest_cache/
+accounts.json
+accounts.tmp
