@@ -1,0 +1,62 @@
+{
+  "symbols": [
+    "EURUSD",
+    "XAUUSD"
+  ],
+  "timeframe": "M15",
+  "bars_history": 600,
+  "magic": 20261204,
+  "poll_seconds": 5,
+  "brain_dir": "brain",
+  "allow_real_money": false,
+  "graduation": {
+    "min_trades": 50,
+    "min_profit_factor": 1.2,
+    "max_drawdown_r": 10.0
+  },
+  "mt5": {
+    "path": "",
+    "login": 0,
+    "password": "",
+    "server": ""
+  },
+  "trade": {
+    "sl_atr": 1.5,
+    "rr": 2.0,
+    "shadow_max_bars": 96,
+    "shadow_cooldown_bars": 4
+  },
+  "makers": {
+    "consensus": "weighted",
+    "threshold": 0.3,
+    "min_agree": 2,
+    "trust_prior": 20,
+    "trust_strength": 2.0
+  },
+  "reviewers": {
+    "learning_rate": 0.05
+  },
+  "leadership": {
+    "risk_per_trade_pct": 1.0,
+    "max_daily_loss_pct": 3.0,
+    "max_drawdown_pct": 15.0,
+    "max_open_positions": 2,
+    "max_open_per_symbol": 1,
+    "pause_after_losses": 4,
+    "pause_bars": 16,
+    "session_min_samples": 12,
+    "experience_k": 15,
+    "experience_min_memory": 40,
+    "experience_min_r": -0.05
+  },
+  "backtest": {
+    "initial_balance": 1000,
+    "spread_points": 15,
+    "point": 1e-05,
+    "tick_size": 1e-05,
+    "tick_value": 1.0,
+    "volume_min": 0.01,
+    "volume_max": 100,
+    "volume_step": 0.01
+  }
+}
