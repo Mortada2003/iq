@@ -5,9 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2a1a10">
 <title>بن رضا علوان ١٩٦٠ — المنيو</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Reem+Kufi:wght@500;700&family=Noto+Naskh+Arabic:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="img/icon-192.png">
+<link rel="apple-touch-icon" href="img/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
   :root{
     --ink:#6e1f1a;          /* burgundy ink from the printed menu */
@@ -286,7 +288,7 @@
     .stage{ padding-bottom:80px }
   }
   /* photos on the page */
-  .pop .model img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 100%}
+  .pop .model img{position:absolute;left:12%;top:16%;width:76%;height:84%;object-fit:contain;object-position:50% 100%}
   .item .d3{
     display:inline-block;vertical-align:middle;margin-inline-start:1.6cqw;
     font:700 2.4cqw/1 "Reem Kufi",sans-serif;color:#9a7428;letter-spacing:.05em;
@@ -420,28 +422,28 @@ const C = {
 };
 const MENU = [
   {
-    id:"hot", title:"القهـوة الساخنـة", tab:"القهوة الساخنة", drink:"mug", photo:"img/mug-latte.png", vessel:"mug",
+    id:"hot", title:"القهـوة الساخنـة", tab:"القهوة الساخنة", drink:"mug", photo:"img/mug-latte.webp", vessel:"mug",
     items:[
-      {name:"قهوة أمريكية", price:4000, img:"img/mug-latte.png", r:[["إسبريسو مزدوج",C.esp,1.2],["ماء ساخن",C.water,3],["حليب",C.milk,1.1]]},
+      {name:"قهوة أمريكية", price:4000, img:"img/mug-latte.webp", r:[["إسبريسو مزدوج",C.esp,1.2],["ماء ساخن",C.water,3],["حليب",C.milk,1.1]]},
       {name:"قهوة أمريكية بلاك", price:3500, r:[["إسبريسو مزدوج",C.esp,1.2],["ماء ساخن",C.water,3.6]]},
-      {name:"لاتيه", note:"(سادة، بندق، فانيلا، كراميل)", price:4000, img:"img/mug-latte.png", r:[["سيروب النكهة (اختياري)",C.syrup,.6],["إسبريسو",C.esp,1],["حليب مبخّر",C.milk,3],["رغوة حليب",C.foam,.8]]},
-      {name:"سبانيش لاتيه", price:4000, img:"img/mug-latte.png", r:[["حليب مكثّف محلّى",C.cmilk,.9],["إسبريسو",C.esp,1],["حليب مبخّر",C.milk,2.6],["رغوة حليب",C.foam,.7]]},
-      {name:"لاتيه ماكياتو", price:4000, img:"img/mug-latte.png", r:[["حليب مبخّر",C.milk,2.8],["إسبريسو",C.esp,1],["رغوة حليب",C.foam,1.1]]},
-      {name:"كراميل ماكياتو", price:4500, img:"img/mug-latte.png", r:[["سيروب فانيلا",C.vanilla,.6],["حليب مبخّر",C.milk,2.4],["إسبريسو",C.esp,1],["رغوة حليب",C.foam,.8],["صوص كراميل",C.caramel,.4]]},
-      {name:"موكا", price:4000, img:"img/mug-latte.png", r:[["صوص شوكولاتة",C.choc,.8],["إسبريسو",C.esp,1],["حليب مبخّر",C.milk,2.4],["كريمة",C.cream,.9]]},
+      {name:"لاتيه", note:"(سادة، بندق، فانيلا، كراميل)", price:4000, img:"img/mug-latte.webp", r:[["سيروب النكهة (اختياري)",C.syrup,.6],["إسبريسو",C.esp,1],["حليب مبخّر",C.milk,3],["رغوة حليب",C.foam,.8]]},
+      {name:"سبانيش لاتيه", price:4000, img:"img/mug-latte.webp", r:[["حليب مكثّف محلّى",C.cmilk,.9],["إسبريسو",C.esp,1],["حليب مبخّر",C.milk,2.6],["رغوة حليب",C.foam,.7]]},
+      {name:"لاتيه ماكياتو", price:4000, img:"img/mug-latte.webp", r:[["حليب مبخّر",C.milk,2.8],["إسبريسو",C.esp,1],["رغوة حليب",C.foam,1.1]]},
+      {name:"كراميل ماكياتو", price:4500, img:"img/mug-latte.webp", r:[["سيروب فانيلا",C.vanilla,.6],["حليب مبخّر",C.milk,2.4],["إسبريسو",C.esp,1],["رغوة حليب",C.foam,.8],["صوص كراميل",C.caramel,.4]]},
+      {name:"موكا", price:4000, img:"img/mug-latte.webp", r:[["صوص شوكولاتة",C.choc,.8],["إسبريسو",C.esp,1],["حليب مبخّر",C.milk,2.4],["كريمة",C.cream,.9]]},
     ]
   },
   {
-    id:"iced", title:"القهـوة المثلجـة", tab:"القهوة المثلجة", drink:"iced", photo:"img/iced-trio.png", vessel:"cup", sizes:["وسط","كبير"],
+    id:"iced", title:"القهـوة المثلجـة", tab:"القهوة المثلجة", drink:"iced", photo:"img/iced-trio.webp", vessel:"cup", sizes:["وسط","كبير"],
     items:[
-      {name:"آيس أمريكانو", price:[3500,5000], img:"img/iced-trio.png", r:[["ثلج",C.ice,2.2],["ماء بارد",C.water,1.6],["إسبريسو مزدوج",C.esp,1.1]]},
-      {name:"آيس سبانش لاتيه", price:[4000,5000], img:"img/iced-light.png", r:[["حليب مكثّف محلّى",C.cmilk,.9],["حليب بارد",C.cold,2],["ثلج",C.ice,1.2],["إسبريسو",C.esp,1]]},
-      {name:"آيس موكا", price:[4000,6000], img:"img/iced-layered.png", r:[["صوص شوكولاتة",C.choc,.8],["حليب بارد",C.cold,1.8],["ثلج",C.ice,1.1],["إسبريسو",C.esp,1],["كريمة",C.cream,.7]]},
-      {name:"آيس لاتيه", note:"(سادة، كراميل، بندق، نعناع، فانيلا، كوكيز)", price:[4000,6000], img:"img/iced-layered.png", r:[["سيروب النكهة",C.syrup,.6],["حليب بارد",C.cold,2.2],["ثلج",C.ice,1.2],["إسبريسو",C.esp,1]]},
-      {name:"آيس كوفي", price:[3500,5000], img:"img/iced-light.png", r:[["حليب بارد",C.cold,1.6],["قهوة",C.hazel,1.4],["ثلج مجروش",C.ice,1.2],["رغوة",C.foam,.7]], x:["سكر"]},
-      {name:"آيس كابتشينو", price:[3500,5000], img:"img/iced-light.png", r:[["حليب بارد",C.cold,1.8],["ثلج",C.ice,1.1],["إسبريسو",C.esp,1],["رغوة حليب باردة",C.foam,1]], x:["رشّة كاكاو"]},
-      {name:"آيس جكليت", price:[3500,5000], img:"img/iced-layered.png", r:[["صوص شوكولاتة",C.choc,.9],["حليب بارد",C.cold,2.2],["ثلج",C.ice,1.2],["كريمة",C.cream,.8]]},
-      {name:"قهوة بندق مثلجة", price:[4000,6000], img:"img/iced-layered.png", r:[["سيروب بندق",C.hazel,.7],["حليب بارد",C.cold,2],["ثلج",C.ice,1.2],["إسبريسو",C.esp,1]]},
+      {name:"آيس أمريكانو", price:[3500,5000], img:"img/iced-trio.webp", r:[["ثلج",C.ice,2.2],["ماء بارد",C.water,1.6],["إسبريسو مزدوج",C.esp,1.1]]},
+      {name:"آيس سبانش لاتيه", price:[4000,5000], img:"img/iced-light.webp", r:[["حليب مكثّف محلّى",C.cmilk,.9],["حليب بارد",C.cold,2],["ثلج",C.ice,1.2],["إسبريسو",C.esp,1]]},
+      {name:"آيس موكا", price:[4000,6000], img:"img/iced-layered.webp", r:[["صوص شوكولاتة",C.choc,.8],["حليب بارد",C.cold,1.8],["ثلج",C.ice,1.1],["إسبريسو",C.esp,1],["كريمة",C.cream,.7]]},
+      {name:"آيس لاتيه", note:"(سادة، كراميل، بندق، نعناع، فانيلا، كوكيز)", price:[4000,6000], img:"img/iced-layered.webp", r:[["سيروب النكهة",C.syrup,.6],["حليب بارد",C.cold,2.2],["ثلج",C.ice,1.2],["إسبريسو",C.esp,1]]},
+      {name:"آيس كوفي", price:[3500,5000], img:"img/iced-light.webp", r:[["حليب بارد",C.cold,1.6],["قهوة",C.hazel,1.4],["ثلج مجروش",C.ice,1.2],["رغوة",C.foam,.7]], x:["سكر"]},
+      {name:"آيس كابتشينو", price:[3500,5000], img:"img/iced-light.webp", r:[["حليب بارد",C.cold,1.8],["ثلج",C.ice,1.1],["إسبريسو",C.esp,1],["رغوة حليب باردة",C.foam,1]], x:["رشّة كاكاو"]},
+      {name:"آيس جكليت", price:[3500,5000], img:"img/iced-layered.webp", r:[["صوص شوكولاتة",C.choc,.9],["حليب بارد",C.cold,2.2],["ثلج",C.ice,1.2],["كريمة",C.cream,.8]]},
+      {name:"قهوة بندق مثلجة", price:[4000,6000], img:"img/iced-layered.webp", r:[["سيروب بندق",C.hazel,.7],["حليب بارد",C.cold,2],["ثلج",C.ice,1.2],["إسبريسو",C.esp,1]]},
     ]
   },
   {
@@ -456,8 +458,8 @@ const MENU = [
       {name:"شاي تفاح", price:1500, r:[["سكر",C.sugar,.5],["منقوع تفاح","#c9862f",3.5]]},
       {name:"شاي نعناع", price:1500, r:[["سكر",C.sugar,.5],["شاي أسود",C.tea,3.5]], x:["نعناع طازج"]},
       {name:"شاي ليمون نعناع", price:1500, r:[["سكر",C.sugar,.5],["شاي",C.tea,2.6],["عصير ليمون","#e2c64a",.9]], x:["نعناع طازج"]},
-      {name:"شاي كرك", price:3000, img:"img/mug-latte.png", vessel:"mug", r:[["سكر",C.sugar,.5],["شاي أسود مغلي","#7a3a1a",1.6],["حليب مبخّر","#c99a6a",2.4]], x:["هيل","زعفران"]},
-      {name:"شاي حليب", price:2000, img:"img/mug-latte.png", vessel:"mug", r:[["شاي أسود",C.tea,1.8],["حليب","#d8b48a",2.2]]},
+      {name:"شاي كرك", price:3000, img:"img/mug-latte.webp", vessel:"mug", r:[["سكر",C.sugar,.5],["شاي أسود مغلي","#7a3a1a",1.6],["حليب مبخّر","#c99a6a",2.4]], x:["هيل","زعفران"]},
+      {name:"شاي حليب", price:2000, img:"img/mug-latte.webp", vessel:"mug", r:[["شاي أسود",C.tea,1.8],["حليب","#d8b48a",2.2]]},
       {name:"نومي بصرة", price:2500, r:[["سكر",C.sugar,.5],["منقوع نومي بصرة","#b07a2a",3.5]], x:["نومي بصرة (ليمون مجفّف)"]},
     ]
   },
@@ -574,7 +576,7 @@ pages.push(leaf("last", `${frame}
   <div class="pop" style="flex:0 0 50cqw;margin-top:16cqw"><div class="holder">
     <div class="shadow"></div>
     <div class="sketch">${drinkSVG("iced")}</div>
-    <div class="model"><img src="img/iced-trio.png" alt=""></div>
+    <div class="model"><img src="img/iced-trio.webp" alt=""></div>
   </div></div>
   <div class="footer-mark">بن رضا علوان · ١٩٦٠</div>`));
 
@@ -788,6 +790,11 @@ book.addEventListener("keydown", e => { if(e.key === "Enter" && e.target.classLi
 const deep = MENU.findIndex(s => "#" + s.id === location.hash);
 render();
 if(deep >= 0) setTimeout(() => go(deep + 1), 500);
+
+/* offline: cache everything after the first visit */
+if("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
 </script>
 </body>
 </html>
