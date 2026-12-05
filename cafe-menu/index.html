@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2a1a10">
+<title>بن رضا علوان ١٩٦٠ — المنيو</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Reem+Kufi:wght@500;700&family=Noto+Naskh+Arabic:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#6e1f1a;          /* burgundy ink from the printed menu */
+    --ink-soft:#8c3a2f;
+    --gold:#c9a24a;
+    --paper:#efe9df;
+    --paper-dark:#e2d9ca;
+    --leather:#4a2716;
+    --page-w:min(84vw, 380px);
+    --page-h:calc(var(--page-w) * 1.62);
+    --tilt:24deg;
+  }
+  @media (min-height:800px){ :root{ --page-w:min(84vw, 420px); } }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden}
+  body{
+    font-family:"Noto Naskh Arabic","Reem Kufi",serif;
+    color:var(--ink);
+    background:#2b1a0f;
+    user-select:none;-webkit-user-select:none;
+  }
+
+  /* ---------- wooden table ---------- */
+  .table{
+    position:fixed;inset:0;
+    background:
+      radial-gradient(ellipse 80% 55% at 50% 30%, rgba(255,214,150,.28), transparent 70%),
+      repeating-linear-gradient(97deg, rgba(0,0,0,.0) 0 18px, rgba(0,0,0,.07) 18px 19px, rgba(0,0,0,0) 19px 41px, rgba(255,255,255,.035) 41px 42px),
+      repeating-linear-gradient(93deg, #6b4128 0 120px, #5f3922 120px 210px, #704630 210px 330px),
+      #5d3822;
+  }
+  .table::after{ /* vignette */
+    content:"";position:absolute;inset:0;
+    background:radial-gradient(ellipse 120% 90% at 50% 45%, transparent 45%, rgba(0,0,0,.55));
+  }
+
+  /* ---------- stage ---------- */
+  .stage{
+    position:fixed;inset:0;
+    display:flex;align-items:center;justify-content:center;
+    perspective:1500px;perspective-origin:50% 20%;
+    padding-bottom:72px;
+  }
+  .book{
+    position:relative;
+    width:var(--page-w);height:var(--page-h);
+    transform-style:preserve-3d;
+    transform:rotateX(var(--tilt)) translateY(-2%) scale(.94);
+    transition:transform 1.1s cubic-bezier(.2,.7,.2,1);
+  }
+  .book.closed{ transform:rotateX(calc(var(--tilt) + 8deg)) rotateZ(-4deg) scale(.86); }
+  /* the book's thickness: a block of pages under the leaves */
+  .book .block{
+    position:absolute;inset:0;
+    background:linear-gradient(90deg,#d9cfbf, var(--paper) 6%, var(--paper));
+    border-radius:3px 6px 6px 3px;
+    transform:translateZ(-6px);
+    box-shadow:
+      2px 2px 0 #d8cebd, 4px 4px 0 #cfc4b2, 6px 6px 0 #c7bba7,
+      18px 30px 40px rgba(0,0,0,.55);
+  }
+  .book.closed .block{ background:var(--leather); box-shadow: 3px 3px 0 #e6dccb, 6px 6px 0 #d8cebd, 18px 30px 40px rgba(0,0,0,.6); }
+
+  /* ---------- leaves (one page each, spine on the right: Arabic book) ---------- */
+  .leaf{
+    position:absolute;inset:0;
+    transform-origin:100% 50%;
+    transform-style:preserve-3d;
+    transition:transform 1s cubic-bezier(.45,.05,.25,1), opacity .35s ease .75s;
+  }
+  .leaf.flipped{ transform:rotateY(180deg); }
+  @media (max-width:899px){
+    .book.open .leaf.flipped{ opacity:0; pointer-events:none; }
+  }
+  .face{
+    position:absolute;inset:0;
+    backface-visibility:hidden;-webkit-backface-visibility:hidden;
+    border-radius:3px 6px 6px 3px;
+    overflow:hidden;
+  }
+  .back{
+    transform:rotateY(180deg);
+    background:linear-gradient(270deg, #cfc5b4, var(--paper-dark) 8%, var(--paper));
+  }
+  .back::after{content:"";position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.06'/%3E%3C/svg%3E");}
+  .back{container-type:size;display:flex;align-items:center;justify-content:center}
+  .back .wm{font-family:"Aref Ruqaa";color:var(--ink);opacity:.09;text-align:center;line-height:1.1;font-size:16cqw}
+  .back .wm small{display:block;font-family:"Reem Kufi";font-size:7cqw;letter-spacing:.2em}
+  .front{ transform-style:preserve-3d; overflow:visible; container-type:size; }
+
+  /* paper page */
+  .paper{
+    position:absolute;inset:0;border-radius:3px 6px 6px 3px;
+    background:
+      linear-gradient(270deg, rgba(0,0,0,.16), rgba(0,0,0,0) 7%),   /* gutter shade at the spine (right) */
+      radial-gradient(ellipse at 30% 20%, rgba(255,255,255,.5), transparent 60%),
+      var(--paper);
+  }
+  .paper::after{content:"";position:absolute;inset:0;border-radius:inherit;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.75' numOctaves='3'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)' opacity='.07'/%3E%3C/svg%3E");pointer-events:none}
+
+  .content{
+    position:absolute;inset:0;
+    padding:6.5cqw 7cqw 6cqw 9cqw;
+    display:flex;flex-direction:column;
+    transform-style:preserve-3d;
+  }
+  /* the burgundy frame with notched corners like the printed menu */
+  .frame{
+    position:absolute;inset:4.2cqw 5cqw 4.2cqw 4.2cqw;
+    border:1.5px solid var(--ink);
+    border-radius:0;pointer-events:none;
+    -webkit-mask:
+      radial-gradient(circle at 0 0, transparent 3cqw, #000 3.1cqw) top left / 51% 51% no-repeat,
+      radial-gradient(circle at 100% 0, transparent 3cqw, #000 3.1cqw) top right / 51% 51% no-repeat,
+      radial-gradient(circle at 0 100%, transparent 3cqw, #000 3.1cqw) bottom left / 51% 51% no-repeat,
+      radial-gradient(circle at 100% 100%, transparent 3cqw, #000 3.1cqw) bottom right / 51% 51% no-repeat;
+            mask:
+      radial-gradient(circle at 0 0, transparent 3cqw, #000 3.1cqw) top left / 51% 51% no-repeat,
+      radial-gradient(circle at 100% 0, transparent 3cqw, #000 3.1cqw) top right / 51% 51% no-repeat,
+      radial-gradient(circle at 0 100%, transparent 3cqw, #000 3.1cqw) bottom left / 51% 51% no-repeat,
+      radial-gradient(circle at 100% 100%, transparent 3cqw, #000 3.1cqw) bottom right / 51% 51% no-repeat;
+  }
+  .frame-corners{position:absolute;inset:4.2cqw 5cqw 4.2cqw 4.2cqw;pointer-events:none}
+  .frame-corners i{position:absolute;width:3cqw;height:3cqw;border:1.5px solid var(--ink);border-radius:50%}
+  .frame-corners i:nth-child(1){top:-1.5cqw;right:-1.5cqw;clip-path:inset(50% 50% 0 0)}
+  .frame-corners i:nth-child(2){top:-1.5cqw;left:-1.5cqw;clip-path:inset(50% 0 0 50%)}
+  .frame-corners i:nth-child(3){bottom:-1.5cqw;right:-1.5cqw;clip-path:inset(0 50% 50% 0)}
+  .frame-corners i:nth-child(4){bottom:-1.5cqw;left:-1.5cqw;clip-path:inset(0 0 50% 50%)}
+
+  .kicker{
+    display:flex;align-items:center;gap:2cqw;
+    font-family:"Reem Kufi",sans-serif;font-size:3cqw;letter-spacing:.08em;
+    color:var(--ink-soft);margin-top:2cqw;
+  }
+  .kicker::after{content:"";flex:1;height:1px;background:var(--ink-soft);opacity:.5}
+  .title{
+    font-family:"Aref Ruqaa",serif;font-weight:700;
+    font-size:9.5cqw;line-height:1.15;text-align:center;
+    margin:1.5cqw auto 2.5cqw;padding:0 4cqw;position:relative;
+  }
+  .title::before,.title::after{content:"";position:absolute;left:0;right:0;height:3px;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
+  .title::before{top:-.6cqw}.title::after{bottom:-.6cqw}
+
+  .sizes{display:flex;justify-content:flex-end;gap:0;font-size:3.4cqw;color:#b0453a;padding-left:1cqw}
+  .sizes span{width:15cqw;text-align:center}
+
+  .items{list-style:none;display:flex;flex-direction:column;flex:0 1 auto}
+  .item{
+    display:flex;align-items:baseline;gap:2cqw;
+    padding:1.2cqw 1cqw 1cqw;
+    border-bottom:1px solid rgba(201,162,74,.75);
+    transition:background .25s;
+    border-radius:2px;
+  }
+  .item:active,.item.hl{background:rgba(201,162,74,.18)}
+  .item .name{flex:1;font-size:5.1cqw;font-weight:500;line-height:1.25}
+  .item .note{display:block;font-size:3.2cqw;color:var(--ink-soft);font-weight:500;margin-top:.3cqw}
+  .item .price{width:15cqw;text-align:center;font-family:"Reem Kufi",sans-serif;font-weight:700;font-size:4.5cqw;color:#4b120e}
+  .dense .item{padding-top:.9cqw;padding-bottom:.8cqw}
+  .dense .item .name{font-size:4.7cqw}
+
+  /* ---------- the pop-up drink ---------- */
+  .pop{
+    position:relative;flex:1 1 0;min-height:0;
+    display:flex;align-items:center;justify-content:center;
+    transform-style:preserve-3d;
+    pointer-events:none;
+  }
+  .pop .holder{position:relative;height:100%;max-height:52cqw;aspect-ratio:1/1;transform-style:preserve-3d}
+  .pop .sketch,.pop .model{position:absolute;inset:0}
+  .pop svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  /* sketch printed on the paper (like the technical drawings in the lookbook) */
+  .pop .sketch *{fill:none !important;stroke:var(--ink);stroke-width:1.2;stroke-dasharray:none}
+  .pop .sketch .noline{stroke:none}
+  .pop .sketch{opacity:.75}
+  .pop .shadow{
+    position:absolute;left:18%;right:18%;bottom:4%;height:12%;
+    border-radius:50%;background:radial-gradient(closest-side, rgba(40,15,5,.55), transparent);
+    opacity:0;transform:scale(.5);
+    transition:opacity .8s ease, transform .8s ease;
+  }
+  .pop .model{
+    transform-origin:50% 92%;
+    transform:translateZ(0) rotateX(0) scale(.92);
+    opacity:0;
+    backface-visibility:hidden;-webkit-backface-visibility:hidden;
+    transition:transform 1s cubic-bezier(.2,1.35,.35,1), opacity .45s ease;
+    filter:drop-shadow(0 6px 6px rgba(40,15,5,.25));
+  }
+  .leaf.current.live .pop .model{
+    opacity:1;
+    transform:translateZ(46px) translateY(-6%) rotateX(calc(var(--tilt) * -1)) scale(1.06);
+    transition-delay:.35s;
+  }
+  .leaf.current.live .pop .sketch{opacity:.35;transition:opacity .6s .35s}
+  .leaf.current.live .pop .shadow{opacity:1;transform:scale(1);transition-delay:.35s}
+  .leaf.current.live .pop .holder{animation:bob 4.5s ease-in-out 1.6s infinite}
+  @keyframes bob{0%,100%{transform:translateZ(0)}50%{transform:translateZ(10px)}}
+  .steam path{stroke-dasharray:60;stroke-dashoffset:60;animation:steam 3.2s ease-in-out infinite}
+  .steam path:nth-child(2){animation-delay:1s}.steam path:nth-child(3){animation-delay:2s}
+  @keyframes steam{0%{stroke-dashoffset:60;opacity:0}30%{opacity:.8}100%{stroke-dashoffset:-60;opacity:0}}
+  .sketch .steam{display:none}
+
+  .footer-mark{
+    text-align:center;font-family:"Reem Kufi";font-size:2.8cqw;color:var(--ink-soft);opacity:.7;margin-top:auto;padding-top:1cqw
+  }
+
+  /* ---------- cover ---------- */
+  .cover .paper{
+    background:
+      linear-gradient(270deg, rgba(0,0,0,.35), rgba(0,0,0,0) 6%),
+      radial-gradient(ellipse at 35% 25%, rgba(255,220,170,.18), transparent 60%),
+      repeating-linear-gradient(35deg, rgba(255,255,255,.015) 0 2px, transparent 2px 5px),
+      var(--leather);
+  }
+  .cover .content{align-items:center;justify-content:center;text-align:center;color:var(--gold);padding:10cqw}
+  .cover .frame,.cover .frame-corners i{border-color:var(--gold)}
+  .emblem{
+    width:46cqw;height:46cqw;border-radius:50%;
+    border:2px solid var(--gold);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    box-shadow:inset 0 0 0 5px var(--leather), inset 0 0 0 6px var(--gold);
+    margin-bottom:8cqw;
+  }
+  .emblem .b{font-family:"Aref Ruqaa";font-size:9cqw;line-height:1}
+  .emblem .n{font-family:"Aref Ruqaa";font-size:10cqw;line-height:1.1}
+  .emblem .y{font-family:"Reem Kufi";font-size:5cqw;letter-spacing:.15em;margin-top:1cqw}
+  .cover h1{font-family:"Aref Ruqaa";font-size:13cqw;font-weight:700;line-height:1}
+  .cover .sub{font-family:"Reem Kufi";font-size:3.6cqw;letter-spacing:.3em;margin-top:3cqw;opacity:.85}
+  .cover .tap{
+    margin-top:12cqw;font-family:"Reem Kufi";font-size:3.6cqw;
+    border:1px solid var(--gold);padding:2cqw 6cqw;border-radius:99px;
+    animation:pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}
+  .gild{text-shadow:0 1px 0 rgba(0,0,0,.5), 0 -1px 0 rgba(255,230,160,.25)}
+
+  /* ---------- back page ---------- */
+  .last .content{justify-content:center;align-items:center;text-align:center;padding-top:20cqw}
+  .last .thanks{font-family:"Aref Ruqaa";font-size:11cqw;font-weight:700}
+  .last p{font-size:4.4cqw;margin-top:3cqw;line-height:1.7}
+
+  /* ---------- UI ---------- */
+  .ui{
+    position:fixed;left:0;right:0;bottom:0;
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+    display:flex;align-items:center;gap:10px;
+    background:linear-gradient(transparent, rgba(20,10,4,.75) 40%);
+    z-index:5;
+    opacity:0;transform:translateY(20px);transition:.6s ease .6s;
+  }
+  body.is-open .ui{opacity:1;transform:none}
+  .tabs{flex:1;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{
+    flex:0 0 auto;border:1px solid rgba(201,162,74,.6);background:rgba(239,233,223,.08);
+    color:#f2e6cf;font:600 14px "Reem Kufi",sans-serif;padding:8px 14px;border-radius:99px;cursor:pointer
+  }
+  .tab.on{background:var(--gold);color:#2a160b;border-color:var(--gold)}
+  .nav{
+    width:42px;height:42px;border-radius:50%;border:1px solid rgba(201,162,74,.6);
+    background:rgba(239,233,223,.08);color:#f2e6cf;font-size:20px;cursor:pointer;flex:0 0 auto
+  }
+  .nav:disabled{opacity:.3}
+  .hint{
+    position:fixed;top:calc(14px + env(safe-area-inset-top));left:0;right:0;text-align:center;
+    font:500 13px "Reem Kufi",sans-serif;color:rgba(242,230,207,.75);z-index:5;
+    transition:opacity .6s
+  }
+
+  /* desktop: show the open spread (read pages lie on the right of the spine) */
+  @media (min-width:900px){
+    :root{ --page-w:min(34vw, 400px); }
+    .book{ transform:rotateX(var(--tilt)) translateX(-50%) scale(.94); }
+    .book.closed{ transform:rotateX(calc(var(--tilt) + 8deg)) rotateZ(-4deg) scale(.86); }
+    .stage{ padding-bottom:80px }
+  }
+  /* photos on the page */
+  .pop .model img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 100%}
+  .item .d3{
+    display:inline-block;vertical-align:middle;margin-inline-start:1.6cqw;
+    font:700 2.4cqw/1 "Reem Kufi",sans-serif;color:#9a7428;letter-spacing:.05em;
+    border:1px solid rgba(201,162,74,.8);border-radius:99px;padding:.6cqw 1.4cqw .4cqw;
+  }
+  .item{cursor:pointer}
+
+  /* ---------- product sheet with 3D ingredients ---------- */
+  .sheet{position:fixed;inset:0;z-index:20;pointer-events:none}
+  .sheet .dim{position:absolute;inset:0;background:rgba(15,7,2,.6);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .4s}
+  .sheet .card{
+    position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:520px;
+    max-height:94vh;overflow-y:auto;overscroll-behavior:contain;
+    background:
+      radial-gradient(ellipse at 50% 0, rgba(255,255,255,.6), transparent 60%),
+      var(--paper);
+    border-radius:22px 22px 0 0;
+    padding:16px 18px calc(18px + env(safe-area-inset-bottom));
+    transform:translateY(105%);transition:transform .55s cubic-bezier(.2,.9,.25,1);
+    box-shadow:0 -10px 40px rgba(0,0,0,.4);
+  }
+  .sheet.on{pointer-events:auto}
+  .sheet.on .dim{opacity:1}
+  .sheet.on .card{transform:none}
+  .grab{width:44px;height:5px;border-radius:9px;background:rgba(110,31,26,.25);margin:0 auto 10px}
+  .x{position:absolute;top:12px;left:14px;width:36px;height:36px;border-radius:50%;border:1px solid rgba(110,31,26,.3);background:transparent;color:var(--ink);font-size:20px;cursor:pointer}
+  .head{display:flex;align-items:center;gap:14px}
+  .head .ph{flex:0 0 112px;height:122px;position:relative}
+  .head .ph img,.head .ph svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 100%;filter:drop-shadow(0 8px 8px rgba(40,15,5,.3));animation:float 4s ease-in-out infinite}
+  @keyframes float{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-6px) rotate(1deg)}}
+  .head h3{font:700 26px/1.2 "Aref Ruqaa",serif;color:var(--ink)}
+  .head .pr{margin-top:6px;font:700 18px "Reem Kufi",sans-serif;color:#4b120e;display:flex;gap:14px;flex-wrap:wrap}
+  .head .pr small{font-size:12px;color:#b0453a;font-weight:500;margin-inline-start:4px}
+  .head .sub{font-size:13px;color:var(--ink-soft);margin-top:4px}
+
+  .viewer{
+    position:relative;height:330px;margin:10px -18px 0;overflow:hidden;
+    perspective:900px;perspective-origin:50% 30%;
+    touch-action:pan-y;cursor:grab;
+    background:radial-gradient(ellipse 60% 45% at 50% 60%, rgba(201,162,74,.22), transparent 70%);
+  }
+  .viewer .floor{position:absolute;left:50%;top:74%;width:200px;height:46px;margin-left:-100px;border-radius:50%;background:radial-gradient(closest-side, rgba(60,25,8,.35), transparent)}
+  .scene{position:absolute;left:50%;top:44%;width:0;height:0;transform-style:preserve-3d;transform:rotateX(-20deg)}
+  .layer{position:absolute;left:0;top:0;transform-style:preserve-3d;transition:transform .9s cubic-bezier(.3,1.3,.4,1)}
+  .spin{position:absolute;left:0;top:0;transform-style:preserve-3d}
+  .fc{position:absolute;top:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+  .fc i{position:absolute;inset:0;background:#000;opacity:0}
+  .cap{position:absolute;border-radius:50%}
+  .ice .fc,.ice .cap{background-image:
+      linear-gradient(135deg, rgba(255,255,255,.55) 0 18%, transparent 19% 100%),
+      repeating-linear-gradient(0deg, transparent 0 9px, rgba(255,255,255,.35) 9px 10px)}
+  .glass .fc{background:linear-gradient(90deg, rgba(255,255,255,.26), rgba(255,255,255,.06))}
+  .glass{transition:opacity .5s}
+  .exploded .glass{opacity:0}
+  .lbl{
+    position:absolute;top:0;white-space:nowrap;
+    font:600 13px "Reem Kufi",sans-serif;color:var(--ink);
+    display:flex;align-items:center;gap:6px;
+    opacity:0;transition:opacity .4s, transform .9s cubic-bezier(.3,1.3,.4,1);
+    pointer-events:none;
+  }
+  .lbl::before{content:"";width:28px;height:1px;background:var(--ink-soft);order:var(--o,0)}
+  .lbl .dot{width:10px;height:10px;border-radius:50%;border:1px solid rgba(0,0,0,.15);flex:0 0 auto}
+  .exploded .lbl{opacity:1}
+  .vhint{text-align:center;font-size:12px;color:var(--ink-soft);margin-top:-6px}
+  .ings{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;justify-content:center}
+  .ings li{display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;background:rgba(201,162,74,.16);border:1px solid rgba(201,162,74,.5);font-size:14px}
+  .ings li .dot{width:11px;height:11px;border-radius:50%;border:1px solid rgba(0,0,0,.15)}
+  .ings li.ex{background:transparent;border-style:dashed}
+  .ings-t{margin-top:14px;font:700 15px "Reem Kufi";text-align:center;color:var(--ink)}
+  .disclaim{font-size:11px;color:var(--ink-soft);opacity:.7;text-align:center;margin-top:12px}
+
+  @media (prefers-reduced-motion:reduce){
+    .leaf,.book,.pop .model{transition-duration:.01s !important}
+    .leaf.current.live .pop .holder{animation:none}
+  }
+</style>
+</head>
+<body>
+<div class="table"></div>
+<div class="hint" id="hint">اسحب لتقليب الصفحة · اضغط على أي مشروب لعرضه ثلاثي الأبعاد</div>
+
+<main class="stage" id="stage">
+  <div class="book closed" id="book">
+    <div class="block"></div>
+  </div>
+</main>
+
+<nav class="ui" aria-label="أقسام المنيو">
+  <button class="nav" id="prev" aria-label="الصفحة السابقة">›</button>
+  <div class="tabs" id="tabs"></div>
+  <button class="nav" id="next" aria-label="الصفحة التالية">‹</button>
+</nav>
+
+<div class="sheet" id="sheet" aria-hidden="true">
+  <div class="dim" id="dim"></div>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="dName">
+    <div class="grab"></div>
+    <button class="x" id="closeSheet" aria-label="إغلاق">×</button>
+    <div class="head">
+      <div class="ph" id="dPhoto"></div>
+      <div>
+        <h3 id="dName"></h3>
+        <div class="sub" id="dNote"></div>
+        <div class="pr" id="dPrice"></div>
+      </div>
+    </div>
+    <div class="viewer" id="viewer"><div class="floor"></div><div class="scene" id="scene"></div></div>
+    <div class="vhint">اسحب لتدوير الكوب · اضغط لفصل المكونات أو جمعها</div>
+    <div class="ings-t">المكوّنات</div>
+    <ul class="ings" id="dIngs"></ul>
+    <div class="disclaim">قد تختلف المكونات حسب الطلب</div>
+  </div>
+</div>
+
+<script>
+/* =========================================================
+   MENU DATA — edit prices / items / ingredients here.
+   price : number, or [medium, large] for two sizes.
+   img   : product photo in img/ (transparent PNG works best).
+           The current photos are cut from the café's own menu artwork;
+           drop real photos into img/ and point `img` at them.
+   r     : ingredient layers, BOTTOM → TOP: [name, colour, amount]
+   x     : extras shown as chips (spices, garnish…)
+   ========================================================= */
+const C = {
+  esp:"#3a1c0c", water:"#5b2d15", milk:"#efe3cf", foam:"#fbf7ef", cmilk:"#ecd29b",
+  caramel:"#c47a2c", choc:"#4b2414", cream:"#fffaf2", ice:"rgba(214,236,250,.62)",
+  vanilla:"#f2dfa5", hazel:"#a8622a", syrup:"#d39a4a", cold:"#e9dcc4",
+  tea:"#9c2a0e", sugar:"#f5f0e6",
+};
+const MENU = [
+  {
+    id:"hot", title:"القهـوة الساخنـة", tab:"القهوة الساخنة", drink:"mug", photo:"img/mug-latte.png", vessel:"mug",
+    items:[
+      {name:"قهوة أمريكية", price:4000, img:"img/mug-latte.png", r:[["إسبريسو مزدوج",C.esp,1.2],["ماء ساخن",C.water,3],["حليب",C.milk,1.1]]},
+      {name:"قهوة أمريكية بلاك", price:3500, r:[["إسبريسو مزدوج",C.esp,1.2],["ماء ساخن",C.water,3.6]]},
+      {name:"لاتيه", note:"(سادة، بندق، فانيلا، كراميل)", price:4000, img:"img/mug-latte.png", r:[["سيروب النكهة (اختياري)",C.syrup,.6],["إسبريسو",C.esp,1],["حليب مبخّر",C.milk,3],["رغوة حليب",C.foam,.8]]},
+      {name:"سبانيش لاتيه", price:4000, img:"img/mug-latte.png", r:[["حليب مكثّف محلّى",C.cmilk,.9],["إسبريسو",C.esp,1],["حليب مبخّر",C.milk,2.6],["رغوة حليب",C.foam,.7]]},
+      {name:"لاتيه ماكياتو", price:4000, img:"img/mug-latte.png", r:[["حليب مبخّر",C.milk,2.8],["إسبريسو",C.esp,1],["رغوة حليب",C.foam,1.1]]},
+      {name:"كراميل ماكياتو", price:4500, img:"img/mug-latte.png", r:[["سيروب فانيلا",C.vanilla,.6],["حليب مبخّر",C.milk,2.4],["إسبريسو",C.esp,1],["رغوة حليب",C.foam,.8],["صوص كراميل",C.caramel,.4]]},
+      {name:"موكا", price:4000, img:"img/mug-latte.png", r:[["صوص شوكولاتة",C.choc,.8],["إسبريسو",C.esp,1],["حليب مبخّر",C.milk,2.4],["كريمة",C.cream,.9]]},
+    ]
+  },
+  {
+    id:"iced", title:"القهـوة المثلجـة", tab:"القهوة المثلجة", drink:"iced", photo:"img/iced-trio.png", vessel:"cup", sizes:["وسط","كبير"],
+    items:[
+      {name:"آيس أمريكانو", price:[3500,5000], img:"img/iced-trio.png", r:[["ثلج",C.ice,2.2],["ماء بارد",C.water,1.6],["إسبريسو مزدوج",C.esp,1.1]]},
+      {name:"آيس سبانش لاتيه", price:[4000,5000], img:"img/iced-light.png", r:[["حليب مكثّف محلّى",C.cmilk,.9],["حليب بارد",C.cold,2],["ثلج",C.ice,1.2],["إسبريسو",C.esp,1]]},
+      {name:"آيس موكا", price:[4000,6000], img:"img/iced-layered.png", r:[["صوص شوكولاتة",C.choc,.8],["حليب بارد",C.cold,1.8],["ثلج",C.ice,1.1],["إسبريسو",C.esp,1],["كريمة",C.cream,.7]]},
+      {name:"آيس لاتيه", note:"(سادة، كراميل، بندق، نعناع، فانيلا، كوكيز)", price:[4000,6000], img:"img/iced-layered.png", r:[["سيروب النكهة",C.syrup,.6],["حليب بارد",C.cold,2.2],["ثلج",C.ice,1.2],["إسبريسو",C.esp,1]]},
+      {name:"آيس كوفي", price:[3500,5000], img:"img/iced-light.png", r:[["حليب بارد",C.cold,1.6],["قهوة",C.hazel,1.4],["ثلج مجروش",C.ice,1.2],["رغوة",C.foam,.7]], x:["سكر"]},
+      {name:"آيس كابتشينو", price:[3500,5000], img:"img/iced-light.png", r:[["حليب بارد",C.cold,1.8],["ثلج",C.ice,1.1],["إسبريسو",C.esp,1],["رغوة حليب باردة",C.foam,1]], x:["رشّة كاكاو"]},
+      {name:"آيس جكليت", price:[3500,5000], img:"img/iced-layered.png", r:[["صوص شوكولاتة",C.choc,.9],["حليب بارد",C.cold,2.2],["ثلج",C.ice,1.2],["كريمة",C.cream,.8]]},
+      {name:"قهوة بندق مثلجة", price:[4000,6000], img:"img/iced-layered.png", r:[["سيروب بندق",C.hazel,.7],["حليب بارد",C.cold,2],["ثلج",C.ice,1.2],["إسبريسو",C.esp,1]]},
+    ]
+  },
+  {
+    id:"tea", title:"الشـــاي", tab:"الشاي", drink:"tea", vessel:"istikan", dense:true,
+    items:[
+      {name:"شاي هيل", price:1500, r:[["سكر",C.sugar,.5],["شاي أسود مخدّر",C.tea,3.5]], x:["هيل"]},
+      {name:"شاي هيل (كوب)", price:2500, vessel:"mug", r:[["سكر",C.sugar,.5],["شاي أسود مخدّر",C.tea,3.5]], x:["هيل"]},
+      {name:"شاي أخضر", price:1500, r:[["شاي أخضر","#a4a83c",4]]},
+      {name:"شاي دارسين", price:2000, r:[["سكر",C.sugar,.5],["شاي أسود",C.tea,3.5]], x:["عيدان دارسين"]},
+      {name:"شاي دارسين أحمر", price:2000, r:[["سكر",C.sugar,.5],["منقوع دارسين","#a3261a",3.5]], x:["عيدان دارسين"]},
+      {name:"شاي كيوي", price:1500, r:[["سكر",C.sugar,.5],["منقوع كيوي","#7da32e",3.5]]},
+      {name:"شاي تفاح", price:1500, r:[["سكر",C.sugar,.5],["منقوع تفاح","#c9862f",3.5]]},
+      {name:"شاي نعناع", price:1500, r:[["سكر",C.sugar,.5],["شاي أسود",C.tea,3.5]], x:["نعناع طازج"]},
+      {name:"شاي ليمون نعناع", price:1500, r:[["سكر",C.sugar,.5],["شاي",C.tea,2.6],["عصير ليمون","#e2c64a",.9]], x:["نعناع طازج"]},
+      {name:"شاي كرك", price:3000, img:"img/mug-latte.png", vessel:"mug", r:[["سكر",C.sugar,.5],["شاي أسود مغلي","#7a3a1a",1.6],["حليب مبخّر","#c99a6a",2.4]], x:["هيل","زعفران"]},
+      {name:"شاي حليب", price:2000, img:"img/mug-latte.png", vessel:"mug", r:[["شاي أسود",C.tea,1.8],["حليب","#d8b48a",2.2]]},
+      {name:"نومي بصرة", price:2500, r:[["سكر",C.sugar,.5],["منقوع نومي بصرة","#b07a2a",3.5]], x:["نومي بصرة (ليمون مجفّف)"]},
+    ]
+  },
+];
+
+/* ---------- helpers ---------- */
+const AR = "٠١٢٣٤٥٦٧٨٩";
+const ar = n => String(n).replace(/\d/g, d => AR[d]);
+let uid = 0;
+
+/* ---------- drink illustrations (same SVG is drawn twice: as a line sketch on the paper, and as the colour model that pops out) ---------- */
+function drinkSVG(kind){
+  const p = "g" + (uid++);
+  if(kind === "mug") return `
+  <svg viewBox="0 0 200 200" aria-hidden="true">
+    <defs>
+      <linearGradient id="${p}l" x1="0" x2="1"><stop offset="0" stop-color="#b98a5e"/><stop offset=".5" stop-color="#d6ab7d"/><stop offset="1" stop-color="#a87a50"/></linearGradient>
+      <linearGradient id="${p}gl" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".25" stop-color="#fff" stop-opacity=".08"/><stop offset=".8" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".45"/></linearGradient>
+    </defs>
+    <g class="steam" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7">
+      <path d="M78 52 q-10 -14 0 -26 q10 -12 0 -24"/><path d="M100 50 q-10 -14 0 -26 q10 -12 0 -24"/><path d="M122 52 q-10 -14 0 -26 q10 -12 0 -24"/>
+    </g>
+    <path d="M140 84 q36 -4 36 34 q0 36 -40 40" fill="none" stroke="#e9e4dc" stroke-width="11" stroke-linecap="round"/>
+    <path d="M140 84 q36 -4 36 34 q0 36 -40 40" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="3" stroke-linecap="round"/>
+    <path d="M46 62 h104 l-6 112 q-1 12 -14 12 h-64 q-13 0 -14 -12 z" fill="url(#${p}l)"/>
+    <ellipse cx="98" cy="72" rx="51" ry="7" fill="#e6c49c"/>
+    <path d="M42 56 h112 l-8 120 q-2 16 -18 16 h-60 q-16 0 -18 -16 z" fill="url(#${p}gl)" stroke="#d9d4cb" stroke-width="2"/>
+    <ellipse cx="98" cy="56" rx="56" ry="7" fill="none" stroke="#f4f1ec" stroke-width="3"/>
+  </svg>`;
+  if(kind === "iced") return `
+  <svg viewBox="0 0 200 200" aria-hidden="true">
+    <defs>
+      <linearGradient id="${p}c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a2e16"/><stop offset=".45" stop-color="#8a4f27"/><stop offset=".62" stop-color="#c99766"/><stop offset="1" stop-color="#ead2b0"/></linearGradient>
+      <linearGradient id="${p}s" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset=".2" stop-color="#fff" stop-opacity=".05"/><stop offset=".85" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".4"/></linearGradient>
+    </defs>
+    <rect x="112" y="4" width="9" height="70" rx="3" transform="rotate(12 116 40)" fill="#7a1d16"/>
+    <path d="M50 46 h100 l-12 140 q-1 8 -9 8 h-58 q-8 0 -9 -8 z" fill="url(#${p}c)"/>
+    <g fill="#fff" fill-opacity=".35" stroke="#fff" stroke-opacity=".6" stroke-width="1.2">
+      <rect x="62" y="44" width="26" height="22" rx="4" transform="rotate(-14 75 55)"/>
+      <rect x="96" y="40" width="28" height="24" rx="4" transform="rotate(10 110 52)"/>
+      <rect x="78" y="64" width="24" height="20" rx="4" transform="rotate(20 90 74)"/>
+    </g>
+    <circle cx="100" cy="128" r="23" fill="#b8481f" stroke="#e7c9a0" stroke-width="2"/>
+    <text x="100" y="125" text-anchor="middle" font-family="Aref Ruqaa" font-size="13" fill="#f6e7cf" class="noline">رضا علوان</text>
+    <text x="100" y="141" text-anchor="middle" font-family="Reem Kufi" font-size="9" fill="#f6e7cf" class="noline">١٩٦٠</text>
+    <path d="M44 38 h112 l-14 148 q-1 10 -11 10 h-62 q-10 0 -11 -10 z" fill="url(#${p}s)" stroke="#e8e2d8" stroke-width="2"/>
+    <ellipse cx="100" cy="38" rx="56" ry="6" fill="none" stroke="#f3eee6" stroke-width="3"/>
+  </svg>`;
+  /* Iraqi tea istikan on a saucer */
+  return `
+  <svg viewBox="0 0 200 200" aria-hidden="true">
+    <defs>
+      <linearGradient id="${p}t" x1="0" x2="1"><stop offset="0" stop-color="#7a1608"/><stop offset=".5" stop-color="#c0391a"/><stop offset="1" stop-color="#6d1306"/></linearGradient>
+      <linearGradient id="${p}s" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".3" stop-color="#fff" stop-opacity=".05"/><stop offset=".8" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".5"/></linearGradient>
+      <linearGradient id="${p}d" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f7f3ee"/><stop offset="1" stop-color="#c9c0b4"/></linearGradient>
+    </defs>
+    <g class="steam" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7">
+      <path d="M88 52 q-8 -12 0 -22 q8 -10 0 -20"/><path d="M110 50 q-8 -12 0 -22 q8 -10 0 -20"/><path d="M99 46 q-8 -12 0 -22 q8 -10 0 -20"/>
+    </g>
+    <ellipse cx="100" cy="178" rx="70" ry="13" fill="url(#${p}d)" stroke="#bdb3a5" stroke-width="1.5"/>
+    <ellipse cx="100" cy="175" rx="44" ry="7" fill="#e9e2d7" stroke="#c8beb0" stroke-width="1"/>
+    <path d="M70 66 q-4 30 12 50 q-16 22 -10 56 h56 q6 -34 -10 -56 q16 -20 12 -50 z" fill="url(#${p}t)"/>
+    <ellipse cx="100" cy="68" rx="29" ry="5" fill="#d9532a"/>
+    <path d="M66 58 q-6 34 12 56 q-18 24 -10 60 h64 q8 -36 -10 -60 q18 -22 12 -56 z" fill="url(#${p}s)" stroke="#ece6dc" stroke-width="2"/>
+    <ellipse cx="100" cy="58" rx="34" ry="5" fill="none" stroke="#f6f2ec" stroke-width="2.5"/>
+    <path d="M118 40 l-12 128" stroke="#cfc9c0" stroke-width="3.5" stroke-linecap="round"/>
+    <ellipse cx="119" cy="38" rx="5" ry="3" fill="#d8d2c9"/>
+  </svg>`;
+}
+
+/* ---------- build pages ---------- */
+const book = document.getElementById("book");
+const pages = [];
+
+function leaf(cls, html){
+  const el = document.createElement("section");
+  el.className = "leaf " + cls;
+  el.innerHTML = `<div class="face front"><div class="paper"></div><div class="content">${html}</div></div><div class="face back"><div class="wm">بُن<br>رضا علوان<small>١٩٦٠</small></div></div>`;
+  return el;
+}
+const frame = `<div class="frame"></div><div class="frame-corners"><i></i><i></i><i></i><i></i></div>`;
+
+// cover
+pages.push(leaf("cover", `${frame}
+  <div class="emblem gild"><span class="b">بُن</span><span class="n">رضا علوان</span><span class="y">١٩٦٠</span></div>
+  <h1 class="gild">المنيـو</h1>
+  <div class="sub gild">قهوة · شاي · مشروبات</div>
+  <div class="tap gild">اضغط لفتح الكتاب</div>`));
+
+// sections
+MENU.forEach((sec, i) => {
+  const sizes = sec.sizes ? `<div class="sizes">${sec.sizes.map(s=>`<span>${s}</span>`).join("")}</div>` : "";
+  const items = sec.items.map((it, j) => {
+    const pr = Array.isArray(it.price) ? it.price : [it.price];
+    return `<li class="item" data-s="${i}" data-i="${j}" role="button" tabindex="0"><span class="name">${it.name}<b class="d3">3D</b>${it.note?`<span class="note">${it.note}</span>`:""}</span>${pr.map(v=>`<span class="price">${ar(v)}</span>`).join("")}</li>`;
+  }).join("");
+  pages.push(leaf("section" + (sec.dense ? " dense" : ""), `${frame}
+    <div class="kicker">القسم ${ar(String(i+1).padStart(2,"0"))}</div>
+    <h2 class="title">${sec.title}</h2>
+    ${sizes}
+    <ul class="items">${items}</ul>
+    <div class="pop"><div class="holder">
+      <div class="shadow"></div>
+      <div class="sketch">${drinkSVG(sec.drink)}</div>
+      <div class="model">${sec.photo ? `<img src="${sec.photo}" alt="">` : drinkSVG(sec.drink)}</div>
+    </div></div>
+    <div class="footer-mark">بن رضا علوان · ١٩٦٠</div>`));
+});
+
+// last page
+pages.push(leaf("last", `${frame}
+  <div class="thanks">شكراً لزيارتكم</div>
+  <p>الأسعار بالدينار العراقي<br>اطلب من النادل أو عند الكاونتر</p>
+  <div class="pop" style="flex:0 0 50cqw;margin-top:16cqw"><div class="holder">
+    <div class="shadow"></div>
+    <div class="sketch">${drinkSVG("iced")}</div>
+    <div class="model"><img src="img/iced-trio.png" alt=""></div>
+  </div></div>
+  <div class="footer-mark">بن رضا علوان · ١٩٦٠</div>`));
+
+pages.forEach((p, i) => { p.style.zIndex = pages.length - i; book.appendChild(p); });
+
+/* ---------- tabs ---------- */
+const tabs = document.getElementById("tabs");
+MENU.forEach((sec, i) => {
+  const b = document.createElement("button");
+  b.className = "tab"; b.textContent = sec.tab;
+  b.onclick = () => go(i + 1);
+  tabs.appendChild(b);
+});
+
+/* ---------- page turning ---------- */
+let cur = 0;           // index of the page currently on top
+const prevBtn = document.getElementById("prev"), nextBtn = document.getElementById("next");
+
+function render(){
+  pages.forEach((p, i) => {
+    const flipped = i < cur;
+    p.classList.toggle("flipped", flipped);
+    p.classList.toggle("current", i === cur);
+    // flipped pages stack on the other side in reverse order
+    p.style.zIndex = flipped ? i + 1 : pages.length - i + pages.length;
+  });
+  book.classList.toggle("closed", cur === 0);
+  book.classList.toggle("open", cur > 0);
+  document.body.classList.toggle("is-open", cur > 0);
+  [...tabs.children].forEach((t, i) => t.classList.toggle("on", i + 1 === cur));
+  const on = tabs.children[cur - 1]; if(on) on.scrollIntoView({inline:"center", block:"nearest", behavior:"smooth"});
+  prevBtn.disabled = cur <= 1;
+  nextBtn.disabled = cur >= pages.length - 1;
+  // let the pop-up drink rise once the page has landed
+  pages.forEach(p => p.classList.remove("live"));
+  clearTimeout(render.t);
+  render.t = setTimeout(() => pages[cur].classList.add("live"), 420);
+}
+function go(n){
+  n = Math.max(0, Math.min(pages.length - 1, n));
+  if(n === cur) return;
+  cur = n; render();
+}
+nextBtn.onclick = () => go(cur + 1);
+prevBtn.onclick = () => go(cur - 1);
+pages[0].addEventListener("click", () => { if(cur === 0) go(1); });
+
+/* swipe — Arabic book: drag to the right to turn forward */
+let sx = null, sy = 0;
+const stage = document.getElementById("stage");
+stage.addEventListener("pointerdown", e => { sx = e.clientX; sy = e.clientY; });
+stage.addEventListener("pointerup", e => {
+  if(sx === null) return;
+  const dx = e.clientX - sx, dy = e.clientY - sy; sx = null;
+  if(Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
+  go(cur + (dx > 0 ? 1 : -1));
+});
+document.addEventListener("keydown", e => {
+  if(e.key === "ArrowLeft") go(cur + 1);
+  if(e.key === "ArrowRight") go(cur - 1);
+});
+
+/* tapping an item opens its 3D view */
+book.addEventListener("click", e => {
+  const it = e.target.closest(".item"); if(!it || cur === 0) return;
+  book.querySelectorAll(".item.hl").forEach(x => x.classList.remove("hl"));
+  it.classList.add("hl");
+  openDetail(+it.dataset.s, +it.dataset.i);
+});
+
+/* =========================================================
+   3D ingredient viewer — the drink is built as a real CSS-3D
+   cylinder: one slice per ingredient, stacked bottom → top,
+   then "exploded" apart with labels.
+   ========================================================= */
+const sheet = document.getElementById("sheet"), scene = document.getElementById("scene"), viewer = document.getElementById("viewer");
+const VESSELS = {               // radius (px) as a function of height t∈[0,1], total height
+  cup:     { H:190, r:t => 40 + 16*t },
+  mug:     { H:165, r:() => 52 },
+  istikan: { H:165, r:t => 25 + 34*Math.pow(t - .4, 2) * (t > .4 ? 1.6 : 1.9) },
+};
+const N = 18;                   // faces per slice
+let ang = 25, exploded = false, slices = [], raf = 0, lastT = 0, dragging = false;
+
+function buildCup(item, vesselName){
+  const V = VESSELS[vesselName] || VESSELS.cup;
+  const total = item.r.reduce((a, l) => a + l[2], 0);
+  scene.innerHTML = ""; slices = [];
+  let acc = 0;
+  const GAP = 24;
+  const n = item.r.length;
+  item.r.forEach(([name, color, amt], k) => {
+    const h = Math.max(10, V.H * amt / total);
+    const t0 = acc / total, t1 = (acc + amt) / total; acc += amt;
+    const r = V.r((t0 + t1) / 2), rTop = V.r(t1), rBot = V.r(t0);
+    const yTop = V.H/2 - V.H * t1;                    // y of the slice top (scene centre = 0)
+    const shift = (k - (n - 1)/2) * -GAP;             // exploded offset (upper slices go up)
+    const layer = document.createElement("div");
+    layer.className = "layer" + (/ثلج/.test(name) ? " ice" : "");
+    const spin = document.createElement("div"); spin.className = "spin";
+    const shades = [];
+    // thin rings follow the vessel's profile (taper, istikan waist)
+    const rings = Math.max(1, Math.round(h / 14)), rh = h / rings;
+    for(let q = 0; q < rings; q++){
+      const tq = t1 - (t1 - t0) * (q + .5) / rings, rq = V.r(tq);
+      const w = 2 * rq * Math.tan(Math.PI / N) + 1;
+      for(let f = 0; f < N; f++){
+        const fc = document.createElement("div"); fc.className = "fc";
+        fc.style.cssText = `width:${w}px;height:${rh + 1.4}px;left:${-w/2}px;top:${q*rh}px;background-color:${color};transform:rotateY(${f*360/N}deg) translateZ(${rq}px)`;
+        const sh = document.createElement("i"); fc.appendChild(sh); shades.push([f*360/N, sh]);
+        spin.appendChild(fc);
+      }
+    }
+    for(const top of [true, false]){
+      const cr = top ? rTop : rBot;
+      const cap = document.createElement("div"); cap.className = "cap";
+      cap.style.cssText = `width:${2*cr}px;height:${2*cr}px;left:${-cr}px;top:${-cr}px;background-color:${color};transform:translateY(${top?0:h}px) rotateX(90deg)`;
+      if(top) cap.style.boxShadow = "inset 0 0 0 1px rgba(255,255,255,.25), inset 0 0 18px rgba(0,0,0,.18)";
+      else cap.style.filter = "brightness(.7)";
+      spin.appendChild(cap);
+    }
+    layer.appendChild(spin);
+    // label (does not spin; sits beside the slice)
+    const side = k % 2 ? 1 : -1;
+    const lbl = document.createElement("div"); lbl.className = "lbl";
+    lbl.innerHTML = `<span class="dot" style="background:${color}"></span>${name}`;
+    lbl.style.setProperty("--o", side < 0 ? 2 : -1);
+    lbl.style.top = (h/2 - 9) + "px";
+    if(side < 0) lbl.style.right = (r + 14) + "px"; else lbl.style.left = (r + 14) + "px";
+    layer.appendChild(lbl);
+    layer._y = yTop; layer._shift = shift;
+    scene.appendChild(layer);
+    slices.push({layer, shades});
+  });
+  // transparent glass shell (shown when the drink is assembled)
+  const glass = document.createElement("div"); glass.className = "layer glass";
+  const gs = document.createElement("div"); gs.className = "spin";
+  const GR = 10, gh = (V.H + 12) / GR;
+  for(let q = 0; q < GR; q++){
+    const rr = V.r(Math.min(1, 1 - (q + .5) / GR + .03)) + 3, w = 2*rr*Math.tan(Math.PI/N) + 1;
+    for(let f = 0; f < N; f++){
+      const fc = document.createElement("div"); fc.className = "fc";
+      fc.style.cssText = `width:${w}px;height:${gh + .5}px;left:${-w/2}px;top:${q*gh}px;transform:rotateY(${f*360/N}deg) translateZ(${rr}px)`;
+      gs.appendChild(fc);
+    }
+  }
+  glass.appendChild(gs); glass._y = -V.H/2 - 12; glass._shift = 0;
+  scene.appendChild(glass);
+  slices.push({layer:glass, shades:[]});
+  placeLayers();
+}
+function placeLayers(){
+  slices.forEach(({layer}) => {
+    layer.style.transform = `translateY(${layer._y + (exploded ? layer._shift : 0)}px)`;
+  });
+  viewer.classList.toggle("exploded", exploded);
+}
+function tick(t){
+  const dt = Math.min(50, t - (lastT || t)); lastT = t;
+  if(!dragging) ang += dt * 0.02;
+  for(const {layer, shades} of slices){
+    layer.firstChild.style.transform = `rotateY(${ang}deg)`;
+    for(const [a, sh] of shades){
+      const c = Math.cos((a + ang - 35) * Math.PI / 180);      // light from the front-left
+      sh.style.opacity = (0.42 - 0.38 * c).toFixed(3);
+    }
+  }
+  raf = requestAnimationFrame(tick);
+}
+
+/* drag to rotate, tap to explode / assemble */
+let px = 0, moved = 0;
+viewer.addEventListener("pointerdown", e => { dragging = true; px = e.clientX; moved = 0; viewer.setPointerCapture(e.pointerId); });
+viewer.addEventListener("pointermove", e => { if(!dragging) return; const dx = e.clientX - px; px = e.clientX; moved += Math.abs(dx); ang -= dx * .6; });
+viewer.addEventListener("pointerup", () => { dragging = false; if(moved < 6){ exploded = !exploded; placeLayers(); } });
+viewer.addEventListener("pointercancel", () => dragging = false);
+
+function openDetail(s, i){
+  const sec = MENU[s], it = sec.items[i];
+  document.getElementById("dName").textContent = it.name;
+  document.getElementById("dNote").textContent = it.note || "";
+  const pr = Array.isArray(it.price) ? it.price : [it.price];
+  document.getElementById("dPrice").innerHTML = pr.map((v, k) => `<span>${ar(v)}${sec.sizes ? `<small>${sec.sizes[k]}</small>` : ""}</span>`).join("") + `<span style="font-size:12px;font-weight:500;align-self:center">دينار</span>`;
+  document.getElementById("dPhoto").innerHTML = it.img ? `<img src="${it.img}" alt="${it.name}">` : drinkSVG(sec.drink);
+  const ings = [...it.r].reverse().map(([n, c]) => `<li><span class="dot" style="background:${c}"></span>${n}</li>`)
+    .concat((it.x || []).map(n => `<li class="ex">+ ${n}</li>`));
+  document.getElementById("dIngs").innerHTML = ings.join("");
+  exploded = false; ang = 25;
+  buildCup(it, it.vessel || sec.vessel);
+  sheet.classList.add("on"); sheet.setAttribute("aria-hidden", "false");
+  cancelAnimationFrame(raf); lastT = 0; raf = requestAnimationFrame(tick);
+  clearTimeout(openDetail.t);
+  openDetail.t = setTimeout(() => { exploded = true; placeLayers(); }, 900);
+  if(!history.state || !history.state.sheet) history.pushState({sheet:1}, "");
+}
+function closeDetail(fromPop){
+  if(!sheet.classList.contains("on")) return;
+  sheet.classList.remove("on"); sheet.setAttribute("aria-hidden", "true");
+  clearTimeout(openDetail.t);
+  setTimeout(() => { cancelAnimationFrame(raf); if(!sheet.classList.contains("on")) scene.innerHTML = ""; }, 600);
+  book.querySelectorAll(".item.hl").forEach(x => x.classList.remove("hl"));
+  if(!fromPop && history.state && history.state.sheet) history.back();
+}
+document.getElementById("closeSheet").onclick = () => closeDetail();
+document.getElementById("dim").onclick = () => closeDetail();
+window.addEventListener("popstate", () => closeDetail(true));
+document.addEventListener("keydown", e => { if(e.key === "Escape") closeDetail(); });
+book.addEventListener("keydown", e => { if(e.key === "Enter" && e.target.classList.contains("item")) e.target.click(); });
+
+/* deep link: #tea, #iced, #hot opens straight to that section */
+const deep = MENU.findIndex(s => "#" + s.id === location.hash);
+render();
+if(deep >= 0) setTimeout(() => go(deep + 1), 500);
+</script>
+</body>
+</html>
