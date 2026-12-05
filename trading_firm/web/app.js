@@ -40,11 +40,32 @@ let seq = 0;
 let selected = null;
 let firstLoad = true;
 
-const building = new Building($('#scene'), { onSelect: selectAgent, nameOf });
+// If this device can't draw 3D, everything else keeps working without the building.
+let building;
+try {
+  building = new Building($('#scene'), { onSelect: selectAgent, nameOf });
+} catch (e) {
+  const noop = () => {};
+  building = { setLabel: noop, select: noop, scan: noop, lesson: noop, decision: (p, cb) => { cb('start', p); cb('end', p); } };
+  $('#scene').innerHTML = '<div class="no3d">جهازك أو المتصفح ما يدعم الرسم 3D، بس الشركة شغالة وكل شي يبين بالقوائم.</div>';
+}
 
 // ------------------------------------------------------------ api
+// On the PC, server.py answers /api/*. Anywhere else (phone app, no server) the firm runs inside the page.
+let local = null;
+async function detectMode() {
+  try {
+    const r = await fetch('api/state', { cache: 'no-store' });
+    if (r.ok && (r.headers.get('content-type') || '').includes('json') && (await r.json()).engine) return;
+  } catch { /* no server here */ }
+  const { LocalEngine } = await import('./local-engine.js');
+  local = new LocalEngine();
+  document.body.classList.add('local');
+}
+
 async function api(method, path, body) {
-  const res = await fetch(`/api/${path}`, {
+  if (local) return local.handle(method, path, body);
+  const res = await fetch(`api/${path}`, {
     method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -75,9 +96,9 @@ async function poll() {
     seq = s.seq;
     firstLoad = false;
   } catch (e) {
-    setStatus('error', 'السيرفر مو شغال. شغّل: python server.py');
+    setStatus('error', local ? `خطأ: ${e.message}` : 'السيرفر مو شغال. شغّل: python server.py');
   }
-  setTimeout(poll, 700);
+  setTimeout(poll, local ? 400 : 700);
 }
 
 // ------------------------------------------------------------ top bar
@@ -372,7 +393,7 @@ function showTab(name) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
 }
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
-$('#btn-panel').addEventListener('click', () => $('#panel').classList.toggle('open'));
+$('#btn-panel').addEventListener('click', () => document.body.classList.toggle('sheet-open'));
 
 $('#btn-sim').addEventListener('click', async () => {
   try {
@@ -384,5 +405,33 @@ $('#btn-stop').addEventListener('click', async () => {
   try { await api('POST', 'stop'); toast('⏹ جاري الإيقاف...'); } catch (e) { toast(e.message, true); }
 });
 
-loadAccounts().catch(() => {});
-poll();
+function localAccountsTab() {
+  $('#acc-form').classList.add('hidden');
+  $('#acc-list').innerHTML = `<div class="card">
+    <h3>📱 هذا تطبيق الموبايل</h3>
+    <p class="hint">بالموبايل الشركة تشتغل على <b>سوق محاكاة</b> وتتعلم، واللي تتعلمه ينحفظ بهذا الجهاز.</p>
+    <p class="hint">ربط حساب <b>JustMarkets / MT5</b> والتداول بالديمو أو الحقيقي يصير من <b>برنامج الكمبيوتر</b>،
+    لأن MetaTrader 5 يسمح للروبوتات تتداول بس من ويندوز:</p>
+    <ol class="hint">
+      <li>نزّل البرنامج على الكمبيوتر وشغّل <code>START.bat</code>.</li>
+      <li>من تبويب الحسابات هناك ضيف حسابك، واختبره، وشغّل الشركة.</li>
+    </ol>
+    <a class="btn primary" href="https://github.com/Mortada2003/iq/tree/ccr-f96d9c25-oo9ndt/trading_firm">⬇️ برنامج الكمبيوتر على GitHub</a>
+  </div>`;
+}
+
+(async () => {
+  await detectMode();
+  if (local) {
+    localAccountsTab();
+    $('#sim-speed').value = '3';
+    try { await api('POST', 'simulation/start', { speed: 3, fresh: false }); } catch { /* already running */ }
+  } else {
+    loadAccounts().catch(() => {});
+  }
+  if (window.matchMedia('(max-width: 900px)').matches) document.body.classList.add('sheet-open');
+  // keep the building below the header bar on phones
+  const fitTop = () => document.documentElement.style.setProperty('--top', `${$('.topbar').getBoundingClientRect().bottom + 4}px`);
+  new ResizeObserver(fitTop).observe($('.topbar'));
+  poll();
+})();

@@ -100,7 +100,8 @@ export class Building {
       this.camera.updateProjectionMatrix();
       this.container.classList.toggle('narrow', aspect < 0.8);
     };
-    window.addEventListener('resize', resize);
+    this.resizer = new ResizeObserver(resize); // also follows the phone's bottom sheet opening/closing
+    this.resizer.observe(this.container);
     resize();
 
     // click a robot to select it
