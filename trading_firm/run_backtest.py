@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import time
 import sys
 
 from firm.broker_backtest import BacktestBroker
@@ -57,6 +58,7 @@ def main(argv=None):
         shutil.rmtree(a.brain, ignore_errors=True)
     broker = BacktestBroker(spec, b["initial_balance"])
     co = Company(cfg, broker, a.brain, verbose=a.verbose)
+    co.risk_officer.use_account(f"backtest:{time.time()}")
     ind = add_indicators(df)
     rows = ind.to_dict("records")
     print(f"Backtesting {symbol}: {len(rows)} bars {rows[0]['time']} -> {rows[-1]['time']}")

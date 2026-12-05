@@ -12,7 +12,7 @@ export const COLORS = {
 export const FLOORS = [
   { key: 'makers', label: '1 · MAKERS', ar: 'الصنّاع', agents: ['TrendMaker', 'MomentumMaker', 'ReversalMaker', 'BreakoutMaker', 'BandMaker'] },
   { key: 'reviewers', label: '2 · REVIEWERS', ar: 'المراجعين', agents: ['TrendGuard', 'VolatilityGuard', 'ChaseGuard', 'CostGuard', 'ExhaustionGuard'] },
-  { key: 'leadership', label: '3 · LEADERSHIP', ar: 'القيادة', agents: ['RiskOfficer', 'SessionManager', 'ExperienceDirector'] },
+  { key: 'leadership', label: '3 · LEADERSHIP', ar: 'القيادة', agents: ['RiskOfficer', 'SessionManager', 'ExperienceDirector', 'MistakeKeeper'] },
   { key: 'ceo', label: '4 · CEO', ar: 'المدير التنفيذي', agents: ['CEO'] },
 ];
 
@@ -43,6 +43,9 @@ export class Building {
     this.queue = [];
     this.playing = false;
     this.clickable = [];
+    this.slabMats = [];
+    this.idle = COLORS.idle;
+    this.real = false;
     this.glowTex = glowTexture();
     this._init();
     this._build();
@@ -77,11 +80,11 @@ export class Building {
     const sun = new THREE.DirectionalLight(0xbcd2ff, 1.1);
     sun.position.set(10, 25, 15);
     this.scene.add(sun);
-    const under = new THREE.PointLight(0x2563eb, 40, 40);
+    const under = this.under = new THREE.PointLight(0x2563eb, 40, 40);
     under.position.set(0, 1, 6);
     this.scene.add(under);
 
-    const grid = new THREE.GridHelper(80, 40, 0x1e3a8a, 0x111a3a);
+    const grid = this.grid = new THREE.GridHelper(80, 40, 0x1e3a8a, 0x111a3a);
     grid.position.y = -0.2;
     grid.material.transparent = true;
     grid.material.opacity = 0.35;
@@ -132,8 +135,10 @@ export class Building {
 
   _slab(y, w, d) {
     const g = new THREE.Group();
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, d), new THREE.MeshStandardMaterial({
-      color: 0x1b2070, emissive: 0x0c1050, metalness: 0.3, roughness: 0.55, transparent: true, opacity: 0.88 }));
+    const slabMat = new THREE.MeshStandardMaterial({
+      color: 0x1b2070, emissive: 0x0c1050, metalness: 0.3, roughness: 0.55, transparent: true, opacity: 0.88 });
+    this.slabMats.push(slabMat);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, d), slabMat);
     slab.position.y = y;
     g.add(slab);
     const neon = this._neon(w, d, y + 0.08);
@@ -250,6 +255,33 @@ export class Building {
     if (a) a.el.querySelector('.v').textContent = text;
   }
 
+  // Real money: the whole company turns gold, so it is obvious that real trades are happening.
+  setTheme(real) {
+    if (this.real === real) return;
+    this.real = real;
+    this.idle = real ? COLORS.gold : COLORS.idle;
+    const bg = real ? 0x160f02 : 0x0a0e1a;
+    this.scene.background.setHex(bg);
+    this.scene.fog.color.setHex(bg);
+    this.under.color.setHex(real ? 0xf59e0b : 0x2563eb);
+    this.grid.material.color.setHex(real ? 0x5c3d06 : 0x1e3a8a);
+    [...this.floorNeon, this.roof].forEach((n) => n.mat.color.setHex(this.idle));
+    this.slabMats.forEach((m) => { m.color.setHex(real ? 0x6b4508 : 0x1b2070); m.emissive.setHex(real ? 0x3d2503 : 0x0c1050); });
+    Object.values(this.agents).forEach((a) => { if (!a.isCEO) a.base = real ? 0xfbbf24 : COLORS.idle; });
+  }
+
+  // A new piece of knowledge: +1 XP over the agent who learned it.
+  xp(name, text = '+1 XP') {
+    this.flash(name, COLORS.learn, 1600, 0.8);
+    this.floatTag(name === 'CEO' || this.agents[name] ? name : 'CEO', text, '#e9d5ff');
+  }
+
+  levelUp() {
+    FLOORS.forEach((_, i) => setTimeout(() => this.floorFlash(i, COLORS.learn, 1400), i * 180));
+    setTimeout(() => this.floorFlash(4, COLORS.gold, 1800), 4 * 180);
+    Object.keys(this.agents).forEach((n) => this.flash(n, COLORS.learn, 2200, 1));
+  }
+
   select(name) {
     Object.entries(this.agents).forEach(([n, a]) => a.el.classList.toggle('sel', n === name));
     const a = this.agents[name];
@@ -266,7 +298,7 @@ export class Building {
 
   floorFlash(i, color, ms = 1500) {
     const neon = i === 4 ? this.roof : this.floorNeon[i];
-    const from = new THREE.Color(color), to = new THREE.Color(COLORS.idle);
+    const from = new THREE.Color(color), to = new THREE.Color(this.idle);
     this._tween(ms, (k) => neon.mat.color.copy(from).lerp(to, k));
   }
 

@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from firm.accounts import AccountStore
-from firm.engine import Engine
+from firm.engine import Engine, money
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -52,9 +52,27 @@ class App:
             if parts[2:] == ["start"] and method == "POST":
                 e.start_mt5(acc.get(aid))
                 return {"ok": True}
-        if parts == ["simulation", "start"] and method == "POST":
-            e.start_sim(body.get("speed", 3), bool(body.get("fresh", False)))
+            if parts[2:] == ["paper"] and method == "POST":
+                e.start_paper(acc.get(aid), body.get("balance", 1000))
+                return {"ok": True}
+            if parts[2:] == ["real"] and method == "POST":
+                capital = money(body.get("capital"))
+                ok, checks = e.exam()
+                if not ok and not body.get("accept_unready"):
+                    raise ValueError("الشركة بعدها ما نجحت بالامتحان. إذا تريد تعطيها إذن هسه لازم توافق على المخاطرة.")
+                return {"account": acc.grant_real(aid, capital, not ok)}
+            if parts[2:] == ["real"] and method == "DELETE":
+                if e.busy and e.real and e.account and str(e.account.get("login")) == acc.get(aid)["login"]:
+                    e.stop()
+                return {"account": acc.revoke_real(aid)}
+        if parts == ["training", "start"] and method == "POST":
+            account = acc.get(body["account"]) if body.get("account") else None
+            e.start_training(body.get("balance", 1000), body.get("speed", 20), account)
             return {"ok": True}
+        if parts == ["knowledge"] and method == "GET":
+            q = {k: v[0] for k, v in query.items()}
+            return e.knowledge(q.get("agent", ""), q.get("kind", ""), int(q.get("before") or 0),
+                               int(q.get("limit") or 200))
         if parts == ["stop"] and method == "POST":
             threading.Thread(target=e.stop, daemon=True).start()
             return {"ok": True}

@@ -1,8 +1,12 @@
 """Loading historical bars for backtests."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+
+from .models import SymbolSpec
 
 
 def load_csv(path: str) -> pd.DataFrame:
@@ -19,6 +23,35 @@ def load_csv(path: str) -> pd.DataFrame:
         df["time"] = pd.to_datetime(df["time"] if "time" in df.columns else df[df.columns[0]])
     keep = ["time", "open", "high", "low", "close"] + (["spread"] if "spread" in df.columns else [])
     return df[keep].sort_values("time").reset_index(drop=True)
+
+
+TIMEFRAMES = ("M1", "M5", "M15", "M30", "H1", "H4", "D1")
+
+
+def bundled_history(folder) -> list:
+    """Real market files in data/: named SYMBOL_TIMEFRAME....csv (e.g. EURUSD_H1_2017-2018.csv).
+    Drop more MT5 'Export Bars' files there and the firm trains on them too."""
+    out = []
+    for f in sorted(Path(folder).glob("*.csv")):
+        parts = f.stem.upper().split("_")
+        if len(parts) >= 2 and parts[1] in TIMEFRAMES:
+            out.append((parts[0], parts[1], f))
+    return out
+
+
+def guess_spec(symbol: str, price: float, b: dict) -> SymbolSpec:
+    """Contract details for a symbol when no broker is connected (a standard 1-lot contract in USD)."""
+    sym = symbol.upper()
+    if sym.startswith("XAU"):
+        return SymbolSpec(point=0.01, tick_size=0.01, tick_value=1.0, digits=2)
+    if sym.startswith("XAG"):
+        return SymbolSpec(point=0.001, tick_size=0.001, tick_value=5.0, digits=3)
+    if sym.endswith("JPY"):
+        return SymbolSpec(point=0.001, tick_size=0.001, tick_value=0.67, digits=3)
+    if price > 100:  # indices / crypto style quotes
+        return SymbolSpec(point=0.01, tick_size=0.01, tick_value=0.01, digits=2)
+    return SymbolSpec(point=b["point"], tick_size=b["tick_size"], tick_value=b["tick_value"],
+                      volume_min=b["volume_min"], volume_max=b["volume_max"], volume_step=b["volume_step"])
 
 
 def synthetic(n: int = 20000, seed: int = 7, start_price: float = 1.10) -> pd.DataFrame:

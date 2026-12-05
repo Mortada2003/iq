@@ -115,25 +115,51 @@ def wait_for(cond, seconds=60):
     return False
 
 
-def test_engine_simulation_emits_events(tmp_path):
+def test_engine_trains_on_real_history_once(tmp_path):
+    import shutil
     from firm.engine import Engine
-    e = Engine(make_root(tmp_path))
+    root = make_root(tmp_path)
+    shutil.copytree(ROOT / "data", root / "data")
+    e = Engine(root)
     e.sleep = lambda s: e.stop_evt.is_set()          # run as fast as possible
-    e.start_sim(speed=100, fresh=True)
-    assert wait_for(lambda: any(ev["kind"] == "decision" for ev in e.events))
-    assert wait_for(lambda: any(ev["kind"] == "lesson" for ev in e.events))
-    e.stop()
+    e.start_training(balance=5000, speed=0)
+    assert wait_for(lambda: e.status == "stopped" and not e.busy, 300)
     snap = e.snapshot()
     json.dumps(snap, allow_nan=False)                 # must be valid JSON for the browser
-    assert snap["engine"]["status"] == "stopped"
+    assert "خلص التدريب" in snap["engine"]["message"]
     assert {f["name"] for f in snap["floors"]["makers"]} == {"TrendMaker", "MomentumMaker", "ReversalMaker",
                                                               "BreakoutMaker", "BandMaker"}
-    assert snap["ceo"]["proposals"] > 0
-    assert (tmp_path / "brain_sim" / "state.json").exists()
-    assert not (tmp_path / "brain" / "state.json").exists()  # simulation never touches the real brain
+    assert snap["ceo"]["proposals"] > 0 and snap["track"]["history"]["trades"] > 0
+    assert any(ev["kind"] == "knowledge" for ev in e.events)
+    k = snap["knowledge"]
+    assert k["xp"] > 0 and k["level"] == k["xp"] // 100 + 1 and k["recent"][0]["text"]
+    assert k["xp"] == sum(k["counts"].values())
+    assert (root / "brain" / "state.json").exists()   # training builds the firm's one real memory
+    # the same history again teaches nothing new: no fake experience
+    e2 = Engine(root)
+    e2.start_training(balance=5000, speed=0)
+    assert wait_for(lambda: e2.status == "stopped" and not e2.busy, 60)
+    assert "تعلمت من كل" in e2.message and e2.snapshot()["knowledge"]["xp"] == k["xp"]
+    book = e2.knowledge(kind="trade", limit=5)
+    assert len(book["items"]) == 5 and all(it["kind"] == "trade" for it in book["items"])
 
 
-def test_engine_mt5_demo_and_real_guard(tmp_path):
+def test_engine_paper_trades_live_market_with_virtual_money(tmp_path):
+    from firm.engine import Engine
+    fake_mt5.reset(trade_mode=2)                       # even on a real account, paper sends no orders
+    e = Engine(make_root(tmp_path))
+    e.sleep = lambda s: (fake_mt5.advance(), e.stop_evt.is_set())[1]
+    acc = {"name": "real", "kind": "real", "login": "1", "password": "x", "server": "JustMarkets-Live"}
+    e.start_paper(acc, balance=2500)
+    assert wait_for(lambda: e.snapshot()["track"].get("paper", {}).get("trades", 0) >= 2, 120)
+    snap = e.snapshot()
+    e.stop()
+    assert snap["account"]["mode"] == "paper" and not snap["engine"]["real"]
+    assert not fake_mt5.S.deals, "paper trading must never send an order to the broker"
+    assert e.exam()[1][0][1].startswith("demo/paper trades")
+
+
+def test_engine_mt5_demo_and_real_permission(tmp_path):
     from firm.engine import Engine
     fake_mt5.reset(trade_mode=0)
     e = Engine(make_root(tmp_path))
@@ -149,10 +175,29 @@ def test_engine_mt5_demo_and_real_guard(tmp_path):
     e2.start_mt5(acc)
     assert wait_for(lambda: e2.status == "error")
     assert "حقيقي" in e2.message
-    # a real account without passing the demo exam must be refused
+    # a real account without the owner's permission must be refused
     e3 = Engine(make_root(tmp_path))
     e3.start_mt5({**acc, "kind": "real"})
-    assert wait_for(lambda: e3.status == "error")
+    assert wait_for(lambda: e3.status == "error") and "إذن" in e3.message
+    # permission given, but the exam is not passed and the risk was not accepted
+    e4 = Engine(make_root(tmp_path))
+    e4.start_mt5({**acc, "kind": "real", "real_allowed": True, "capital": 300, "grant_id": "g1"})
+    assert wait_for(lambda: e4.status == "error") and "امتحان" in e4.message
+    # permission + amount + accepted risk: trades real money within the amount it was given
+    fresh = tmp_path / "fresh"                         # a new brain: the old one already learned these bars
+    fresh.mkdir()
+    fake_mt5.reset(trade_mode=2)
+    e5 = Engine(make_root(fresh))
+    e5.sleep = lambda s: (fake_mt5.advance(), e5.stop_evt.is_set())[1]
+    e5.start_mt5({**acc, "kind": "real", "real_allowed": True, "capital": 300, "grant_id": "g1",
+                  "accept_unready": True})
+    assert wait_for(lambda: e5.snapshot()["track"].get("real", {}).get("trades", 0) >= 1, 120)
+    snap = e5.snapshot()
+    e5.stop()
+    assert snap["engine"]["real"] and snap["engine"]["budget"]["capital"] == 300
+    recs = e5.company.track["real"]
+    assert all(r.get("grant") == "g1" for r in recs)
+    assert all(abs(r["profit"]) < 300 * 0.05 for r in recs)   # risk sized on the 300 given, not the 1000 balance
 
 
 def test_account_store_hides_password(tmp_path):
@@ -165,7 +210,17 @@ def test_account_store_hides_password(tmp_path):
     assert s.get(a["id"])["password"] == "secret"     # empty password keeps the old one
     with pytest.raises(ValueError):
         s.add({"login": "abc", "server": "x"})
+    with pytest.raises(ValueError):
+        s.grant_real(a["id"], 100, False)              # demo accounts cannot get real-money permission
+    r = s.add({"login": "77", "password": "pw", "server": "JustMarkets-Live", "kind": "real"})
+    g = s.grant_real(r["id"], 250, True)
+    assert g["real_allowed"] and g["capital"] == 250 and "grant_id" not in g
+    assert s.update(r["id"], {"name": "renamed"})["real_allowed"]           # renaming keeps it
+    assert not s.update(r["id"], {"login": "78"})["real_allowed"]          # another account loses it
+    s.grant_real(r["id"], 250, True)
+    assert not s.revoke_real(r["id"])["real_allowed"]
     s.delete(a["id"])
+    s.delete(r["id"])
     assert s.list() == []
 
 
@@ -186,6 +241,10 @@ def test_server_api_and_origin_check(tmp_path):
         req = urllib.request.Request(base + "/api/accounts", method="POST", headers={"Content-Type": "application/json"},
                                      data=json.dumps({"login": "5", "password": "pw", "server": "S"}).encode())
         assert json.load(urllib.request.urlopen(req))["account"]["login"] == "5"
+        k = json.load(urllib.request.urlopen(base + "/api/knowledge?limit=5"))
+        assert k["level"] == 1 and k["items"] == []
+        st = json.load(urllib.request.urlopen(base + "/api/state"))
+        assert st["knowledge"]["per_level"] == 100 and st["engine"]["real"] is False
         bad = urllib.request.Request(base + "/api/stop", method="POST", headers={"Origin": "http://evil.example"}, data=b"{}")
         with pytest.raises(urllib.error.HTTPError) as ex:
             urllib.request.urlopen(bad)

@@ -4,10 +4,12 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 import uuid
 from pathlib import Path
 
 FIELDS = ("name", "broker", "kind", "login", "password", "server", "path")
+PERMISSION = ("real_allowed", "capital", "granted_at", "grant_id", "accept_unready")
 
 
 class AccountStore:
@@ -32,6 +34,8 @@ class AccountStore:
         """Never send passwords to the browser."""
         d = {k: a.get(k, "") for k in ("id",) + FIELDS if k != "password"}
         d["has_password"] = bool(a.get("password"))
+        d.update({k: a.get(k, False if k in ("real_allowed", "accept_unready") else "") for k in PERMISSION
+                  if k != "grant_id"})
         return d
 
     @staticmethod
@@ -83,9 +87,37 @@ class AccountStore:
                         merged["password"] = a.get("password", "")  # keep old password if left empty
                     new = self.validate(merged)
                     new["id"] = acc_id
+                    same = all(new[k] == a.get(k) for k in ("kind", "login", "server"))
+                    if same:  # a permission belongs to one exact account; changing it cancels the permission
+                        new.update({k: a[k] for k in PERMISSION if k in a})
                     items[i] = new
                     self._write(items)
                     return self.public(new)
+        raise KeyError("الحساب غير موجود")
+
+    def grant_real(self, acc_id: str, capital: float, accept_unready: bool) -> dict:
+        """The owner allows the firm to trade this REAL account with `capital` (in the account currency)."""
+        with self.lock:
+            items = self._read()
+            for a in items:
+                if a["id"] == acc_id:
+                    if a.get("kind") != "real":
+                        raise ValueError("الإذن بالأموال الحقيقية بس لحساب نوعه حقيقي (real).")
+                    a.update(real_allowed=True, capital=round(float(capital), 2), accept_unready=bool(accept_unready),
+                             granted_at=time.strftime("%Y-%m-%d %H:%M"), grant_id=uuid.uuid4().hex[:10])
+                    self._write(items)
+                    return self.public(a)
+        raise KeyError("الحساب غير موجود")
+
+    def revoke_real(self, acc_id: str) -> dict:
+        with self.lock:
+            items = self._read()
+            for a in items:
+                if a["id"] == acc_id:
+                    for k in PERMISSION:
+                        a.pop(k, None)
+                    self._write(items)
+                    return self.public(a)
         raise KeyError("الحساب غير موجود")
 
     def delete(self, acc_id: str) -> None:

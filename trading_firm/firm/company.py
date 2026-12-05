@@ -14,6 +14,7 @@ import pandas as pd
 from .agent import fnum
 from .brain import Brain
 from .exits import check_exit, mark_price
+from .knowledge import AR, KnowledgeBook
 from .leadership import ALL_LEADERS, RiskOfficer
 from .makers import ALL_MAKERS, floor_decision
 from .models import Context, Proposal, SymbolSpec
@@ -56,11 +57,19 @@ def track_summary(records: list) -> dict:
             "expectancy_r": sum(rs) / len(rs), "max_dd_r": dd, "net_r": sum(rs)}
 
 
+EXAM_MODES = ("demo", "paper")  # forward trading on the live market (a demo account or virtual money)
+
+
+def exam_records(track: dict) -> list:
+    recs = [r for m in EXAM_MODES for r in track.get(m, [])]
+    return sorted(recs, key=lambda r: r.get("time", ""))
+
+
 def graduation(cfg: dict, records: list):
     g = cfg["graduation"]
     s = track_summary(records)
     checks = [
-        (s["trades"] >= g["min_trades"], f"demo trades {s['trades']}/{g['min_trades']}"),
+        (s["trades"] >= g["min_trades"], f"demo/paper trades {s['trades']}/{g['min_trades']}"),
         (s["profit_factor"] >= g["min_profit_factor"], f"profit factor {s['profit_factor']:.2f} (need {g['min_profit_factor']})"),
         (s["max_dd_r"] <= g["max_drawdown_r"], f"max drawdown {s['max_dd_r']:.1f}R (max {g['max_drawdown_r']})"),
     ]
@@ -85,7 +94,10 @@ class Company:
         self.last_idea = st.get("last_idea", {})
         self.ceo_stats = st.get("ceo", {"proposals": 0, "approved": 0, "rejected": 0})
         self.last_bar = st.get("last_bar", {})
+        self.book = KnowledgeBook(st.get("knowledge"))
+        self.seen = st.get("seen", {})  # symbol -> [[start, end], ...] market time already learned from
         self.listeners = []  # callables(kind, data) - used by the 3D dashboard
+        self.grant = ""      # id of the real-money permission the firm is trading under (if any)
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -116,13 +128,62 @@ class Company:
             "last_idea": self.last_idea,
             "ceo": self.ceo_stats,
             "last_bar": self.last_bar,
+            "knowledge": self.book.dump(),
+            "seen": self.seen,
         })
+
+    VIRTUAL = ("history", "paper", "simulation", "backtest")
+
+    def drop_virtual_pending(self) -> int:
+        """Virtual trades die with the virtual broker that held them (they are not learned from)."""
+        gone = [k for k, p in self.pending.items() if p.account_mode in self.VIRTUAL]
+        for k in gone:
+            del self.pending[k]
+        return len(gone)
+
+    def grant_profit(self, grant: str) -> float:
+        return sum(r.get("profit", 0.0) for r in self.track.get("real", []) if grant and r.get("grant") == grant)
 
     def open_tickets(self) -> list:
         return [p.ticket for p in self.pending.values() if p.ticket is not None]
 
     # ------------------------------------------------------------------ decide
+    SEEN_GAP = pd.Timedelta(days=4)  # weekends and short pauses do not split a stretch of learned market time
+
+    def is_seen(self, symbol: str, t) -> bool:
+        t = pd.Timestamp(t)
+        return any(pd.Timestamp(a) <= t <= pd.Timestamp(b) for a, b in self.seen.get(symbol, []))
+
+    def fresh_bar(self, symbol: str, t) -> bool:
+        """True (and remembered) the first time the firm learns from this bar; False on a replay.
+        Experience is only counted once per piece of real market history."""
+        t = pd.Timestamp(t)
+        if self.is_seen(symbol, t):
+            return False
+        ranges = self.seen.setdefault(symbol, [])
+        for r in ranges:
+            a, b = pd.Timestamp(r[0]), pd.Timestamp(r[1])
+            if b < t <= b + self.SEEN_GAP:
+                r[1] = str(t)
+                break
+            if a - self.SEEN_GAP <= t < a:
+                r[0] = str(t)
+                break
+        else:
+            ranges.append([str(t), str(t)])
+        ranges.sort(key=lambda r: r[0])
+        merged = []
+        for r in ranges:
+            if merged and pd.Timestamp(r[0]) <= pd.Timestamp(merged[-1][1]) + self.SEEN_GAP:
+                merged[-1][1] = max(merged[-1][1], r[1], key=pd.Timestamp)
+            else:
+                merged.append(list(r))
+        self.seen[symbol] = merged
+        return True
+
     def decide(self, ctx: Context):
+        if not self.fresh_bar(ctx.symbol, ctx.time):
+            return None  # already learned from this market moment
         votes = [m.vote(ctx) for m in self.makers]
         direction, score, why = floor_decision(votes, self.cfg)
         self.emit("scan", {"symbol": ctx.symbol, "time": str(ctx.time), "score": round(score, 3),
@@ -221,8 +282,10 @@ class Company:
             if p.ticket == ticket:
                 r_mult = profit / p.risk_money if p.risk_money > 0 else 0.0
                 del self.pending[pid]
-                self.track.setdefault(p.account_mode or "unknown", []).append(
-                    {"r": round(r_mult, 3), "profit": round(profit, 2), "time": str(when), "symbol": p.symbol})
+                rec = {"r": round(r_mult, 3), "profit": round(profit, 2), "time": str(when), "symbol": p.symbol}
+                if p.account_mode == "real" and self.grant:
+                    rec["grant"] = self.grant
+                self.track.setdefault(p.account_mode or "unknown", []).append(rec)
                 self.learn(p, r_mult, real=True, when=pd.Timestamp(when), profit=round(profit, 2))
                 return
 
@@ -235,6 +298,7 @@ class Company:
         for op in prop.leaders:
             changes.append((op.agent, self.by_name[op.agent].learn(prop, op, r_mult, real, when)))
         changes = [(a, msg) for a, msg in changes if msg]
+        self.write_knowledge(prop, r_mult, real, when, profit)
         kind = "REAL" if real else "SHADOW"
         lesson = "; ".join(msg for _, msg in changes) or "no change"
         head = f"{'WIN ' if r_mult > 0 else 'LOSS'} {r_mult:+.2f}R {kind} {prop.side} {prop.symbol}"
@@ -245,3 +309,39 @@ class Company:
                              "r": round(r_mult, 3), "profit": profit, "time": str(when),
                              "changes": [{"agent": a, "text": msg} for a, msg in changes]})
         self.save()
+
+    # ------------------------------------------------------------------ knowledge / XP
+    def write_knowledge(self, prop: Proposal, r_mult: float, real: bool, when, profit) -> None:
+        """Turn what really changed in the brain into written knowledge (1 entry = 1 XP)."""
+        source = prop.account_mode if real else "shadow"
+        level_before = self.book.level
+        new = []
+
+        def add(agent, kind, text):
+            new.append(self.book.add(agent, kind, text, prop.symbol, source, when, prop.id))
+
+        if real:
+            makers = "، ".join(AR[v.agent] for v in prop.votes if v.direction == prop.direction)
+            side = "شراء" if prop.direction > 0 else "بيع"
+            res = f"ربحت {r_mult:+.2f}R" if r_mult > 0 else f"خسرت {r_mult:+.2f}R"
+            money = f" ({profit:+.2f})" if isinstance(profit, (int, float)) else ""
+            add("CEO", "trade", f"صفقة {side} {prop.symbol} {res}{money}. اقترحها: {makers}. "
+                                "انحفظت بالذاكرة وكل عضو صحّح نفسه حسب نتيجتها.")
+        for v in prop.votes:
+            m = self.by_name[v.agent]
+            if v.direction:
+                text = self.book.review_maker(m, prop.symbol, m._perf(prop.symbol)[0])
+                if text:
+                    add(m.name, "trust", text)
+        for op in prop.reviews:
+            text = self.book.review_reviewer(self.by_name[op.agent], prop.symbol)
+            if text:
+                add(op.agent, "limit", text)
+        for ld in self.leaders:
+            for kind, text in ld.notes:
+                add(ld.name, kind, text)
+            ld.notes.clear()
+        for item in new:
+            self.emit("knowledge", {**item, "xp": self.book.xp})
+        if self.book.level > level_before:
+            self.emit("levelup", {"level": self.book.level, "xp": self.book.xp})

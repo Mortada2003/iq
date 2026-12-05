@@ -9,6 +9,7 @@
   "poll_seconds": 5,
   "brain_dir": "brain",
   "allow_real_money": false,
+  "training_bars": 30000,
   "graduation": {
     "min_trades": 50,
     "min_profit_factor": 1.2,

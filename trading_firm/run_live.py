@@ -17,7 +17,7 @@ import traceback
 import pandas as pd
 
 from firm.broker_mt5 import MT5Broker
-from firm.company import Company, graduation
+from firm.company import Company, exam_records, graduation
 from firm.indicators import WARMUP_BARS, add_indicators
 from firm.models import Context
 from firm.report import print_report
@@ -41,7 +41,7 @@ def main():
 
     co = Company(cfg, broker, cfg["brain_dir"])
     if mode == "real":
-        ok, checks = graduation(cfg, co.track.get("demo", []))
+        ok, checks = graduation(cfg, exam_records(co.track))
         for passed, text in checks:
             print(f"  [{'x' if passed else ' '}] {text}")
         if not cfg.get("allow_real_money"):
@@ -49,6 +49,7 @@ def main():
         if not ok:
             raise SystemExit("REAL account detected but the firm has not passed its demo exam yet. Stopping.")
         print("!!! REAL MONEY MODE - the firm passed its demo exam. Trading for real. !!!")
+    co.risk_officer.use_account(f"{mode}:{acct['login']}")
 
     symbols = cfg["symbols"]
     specs = {s: broker.spec(s) for s in symbols}

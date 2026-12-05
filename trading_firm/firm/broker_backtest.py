@@ -14,6 +14,7 @@ class BacktestBroker:
         self.next_ticket = 1
         self.last = {}        # symbol -> (bar, spread)
         self.current = None   # symbol of the latest set_bar call
+        self.specs = {}       # symbol -> SymbolSpec when symbols differ (gold vs EURUSD)
 
     @property
     def bar(self):
@@ -44,7 +45,8 @@ class BacktestBroker:
         self.equity = self.balance + floating
 
     def _pnl(self, p, px):
-        return p["dir"] * (px - p["entry"]) / self.spec.tick_size * self.spec.tick_value * p["volume"]
+        sp = self.specs.get(p["symbol"], self.spec)
+        return p["dir"] * (px - p["entry"]) / sp.tick_size * sp.tick_value * p["volume"]
 
     def quote(self, symbol: str = None):
         bar, spread = self.last[symbol if symbol is not None else self.current]

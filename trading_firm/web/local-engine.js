@@ -1,9 +1,10 @@
 // The whole firm running inside the browser (phone app / no Python server).
-// A faithful port of firm/*.py: same floors, same votes, same learning rules.
-// It trades a simulated market only - real MT5 trading needs the Windows PC version.
+// A faithful port of firm/*.py: same floors, same votes, same learning rules, same knowledge book.
+// It trains on REAL market history (EURUSD H1) with a virtual balance you choose.
+// Real MT5 trading (demo, paper, real money) needs the Windows PC version.
 
 const CFG = {
-  timeframe: 'M15', tfMinutes: 15, symbols: ['EURUSD', 'GBPUSD'],
+  timeframe: 'H1', tfMinutes: 60, symbols: ['EURUSD'],
   graduation: { min_trades: 50, min_profit_factor: 1.2, max_drawdown_r: 10.0 },
   trade: { sl_atr: 1.5, rr: 2.0, shadow_max_bars: 96, shadow_cooldown_bars: 4 },
   makers: { consensus: 'weighted', threshold: 0.3, min_agree: 2, trust_prior: 20, trust_strength: 2.0 },
@@ -11,55 +12,42 @@ const CFG = {
   leadership: { risk_per_trade_pct: 1.0, max_daily_loss_pct: 3.0, max_drawdown_pct: 15.0, max_open_positions: 2,
     max_open_per_symbol: 1, pause_after_losses: 4, pause_bars: 16, session_min_samples: 12, experience_k: 15,
     experience_min_memory: 40, experience_min_r: -0.05 },
-  backtest: { initial_balance: 1000, spread_points: 15, point: 0.00001, tick_size: 0.00001, tick_value: 1.0,
+  backtest: { spread_points: 15, point: 0.00001, tick_size: 0.00001, tick_value: 1.0,
     volume_min: 0.01, volume_max: 100, volume_step: 0.01 },
 };
-const SIM = { EURUSD: [1.10, 11], GBPUSD: [1.27, 23] };
+// Real EURUSD hourly prices 2017-04 → 2018-02 (from backtesting.py, AGPL-3.0, see data/README.md)
+const DATA = [{ symbol: 'EURUSD', tf: 'H1', url: 'data/EURUSD_H1_2017-2018.csv' }];
 const WARMUP = 210;
-const STORE = 'trading-firm-brain-v1';
+const STORE = 'trading-firm-brain-v2';
 const FEATURES = ['trend', 'rsi', 'adx', 'vol', 'mom', 'score', 'body'];
+const SEEN_GAP = 4 * 86400000;
+const XP_PER_LEVEL = 100;
+const MAX_ITEMS = 1200;          // the phone keeps the newest 1200 entries (all XP still counts)
+const MEM_KEEP = 1500;           // experience memory per symbol on the phone
 
 const fnum = (x, d = 0) => (Number.isFinite(x) ? x : d);
 const clip = (x, a, b) => Math.max(a, Math.min(b, x));
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const tstr = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+const tms = (s) => Date.parse(String(s).replace(' ', 'T') + 'Z');
 const uid = () => Math.random().toString(16).slice(2, 12).padEnd(10, '0');
+const sgn = (x, d = 2) => `${x >= 0 ? '+' : ''}${x.toFixed(d)}`;
 
-// ------------------------------------------------------------ market data
-function rng(seed) {
-  let a = seed >>> 0;
-  const u = () => { a += 0x6D2B79F5; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const n = () => Math.sqrt(-2 * Math.log(u() || 1e-12)) * Math.cos(2 * Math.PI * u());
-  return { u, n };
+// ------------------------------------------------------------ real market data
+function parseCsv(text) {
+  const lines = text.trim().split(/\r?\n/);
+  const head = lines[0].split(',').map((h) => h.trim().toLowerCase());
+  const col = (n) => head.indexOf(n);
+  const ti = col('time') >= 0 ? col('time') : 0, o = col('open'), h = col('high'), l = col('low'), c = col('close');
+  const out = [];
+  for (let i = 1; i < lines.length; i++) {
+    const f = lines[i].split(',');
+    const time = tms(f[ti]);
+    if (Number.isFinite(time)) out.push({ time, open: +f[o], high: +f[h], low: +f[l], close: +f[c] });
+  }
+  return out.sort((a, b) => a.time - b.time);
 }
 
-function synthetic(n, seed, start) {
-  const R = rng(seed);
-  const drift = new Float64Array(n);
-  for (let i = 0; i < n;) {
-    const len = 150 + Math.floor(R.u() * 750);
-    const d = [-1, 0, 0, 1][Math.floor(R.u() * 4)] * (0.00002 + R.u() * 0.00006);
-    for (let j = i; j < Math.min(n, i + len); j++) drift[j] = d;
-    i += len;
-  }
-  const bars = [];
-  let close = start, prev = start;
-  const t0 = Date.UTC(2024, 0, 1);
-  for (let i = 0; i < n; i++) {
-    const vol = 0.0006 * (1 + 0.5 * Math.sin((i / 96) * 2 * Math.PI)) * (0.7 + R.u() * 0.6);
-    close += drift[i] + R.n() * vol * 0.5;
-    const open = i ? prev : close;
-    const high = Math.max(open, close) + Math.abs(R.n()) * vol * 0.4;
-    const low = Math.min(open, close) - Math.abs(R.n()) * vol * 0.4;
-    const time = t0 + i * 15 * 60000;
-    const dow = new Date(time).getUTCDay();
-    if (dow >= 1 && dow <= 5) bars.push({ time, open, high, low, close });
-    prev = close;
-  }
-  return bars;
-}
-
-// ------------------------------------------------------------ indicators (causal)
 function addIndicators(b) {
   const N = b.length, c = b.map((x) => x.close), h = b.map((x) => x.high), l = b.map((x) => x.low), o = b.map((x) => x.open);
   const ewm = (a, alpha) => { const out = new Array(N); let v = a[0]; for (let i = 0; i < N; i++) { v = i ? alpha * a[i] + (1 - alpha) * v : a[0]; out[i] = v; } return out; };
@@ -226,18 +214,38 @@ const REVIEWERS = () => [
   new Reviewer('ExhaustionGuard', 'RSI stretch', '', 75, 60, 90, (c, p) => (p.direction > 0 ? fnum(c.row.rsi, 50) : 100 - fnum(c.row.rsi, 50))),
 ];
 
-class RiskOfficer extends Agent {
+
+// ------------------------------------------------------------ floor 3: leadership
+const AR = {
+  TrendMaker: 'صانع الترند', MomentumMaker: 'صانع الزخم', ReversalMaker: 'صانع الارتداد', BreakoutMaker: 'صانع الكسر',
+  BandMaker: 'صانع البولنجر', TrendGuard: 'حارس الترند', VolatilityGuard: 'حارس التذبذب', ChaseGuard: 'حارس المطاردة',
+  CostGuard: 'حارس التكلفة', ExhaustionGuard: 'حارس التشبع', RiskOfficer: 'مدير المخاطر', SessionManager: 'مدير الأوقات',
+  ExperienceDirector: 'مدير الخبرة', MistakeKeeper: 'حافظ الأخطاء', CEO: 'المدير التنفيذي',
+};
+const no = (agent, reason, metric = null, learnable = false) => ({ agent, approve: false, reason, metric, learnable });
+const yes = (agent, reason, metric = null, learnable = false) => ({ agent, approve: true, reason, metric, learnable });
+
+class Leader extends Agent {
+  constructor(name) { super(name); this.notes = []; }
+  grade(op, R) { if (op.learnable) this.score(op.approve === R > 0); }
+}
+
+class RiskOfficer extends Leader {
   constructor() { super('RiskOfficer'); Object.assign(this.state, { mult: 1, consec_losses: 0, pause_until: '', peak: 0, day: '', day_start: 0 }); }
+  useAccount(key) {
+    if (this.state.account === key) return;
+    Object.assign(this.state, { account: key, mult: 1, consec_losses: 0, pause_until: '', peak: 0, day: '', day_start: 0 });
+  }
   review(ctx) {
-    const L = CFG.leadership, s = this.state, day = tstr(ctx.time).slice(0, 10), no = (reason) => ({ agent: this.name, approve: false, reason, metric: null, learnable: false });
+    const L = CFG.leadership, s = this.state, day = tstr(ctx.time).slice(0, 10);
     if (s.day !== day) { s.day = day; s.day_start = ctx.balance; }
     s.peak = Math.max(s.peak, ctx.equity);
-    if (s.pause_until && ctx.time < Date.parse(s.pause_until.replace(' ', 'T') + 'Z')) return no(`cooling off after losses until ${s.pause_until}`);
-    if (s.day_start > 0) { const dl = ((s.day_start - ctx.equity) / s.day_start) * 100; if (dl >= L.max_daily_loss_pct) return no(`daily loss ${dl.toFixed(1)}% hit limit`); }
-    if (s.peak > 0) { const dd = ((s.peak - ctx.equity) / s.peak) * 100; if (dd >= L.max_drawdown_pct) return no(`drawdown ${dd.toFixed(1)}% - firm halted, review needed`); }
-    if (ctx.open_symbol >= L.max_open_per_symbol) return no('already in a trade on this symbol');
-    if (ctx.open_total >= L.max_open_positions) return no('max open positions reached');
-    return { agent: this.name, approve: true, reason: `risk OK, size x${s.mult.toFixed(2)}`, metric: null, learnable: false };
+    if (s.pause_until && ctx.time < tms(s.pause_until)) return no(this.name, `cooling off after losses until ${s.pause_until}`);
+    if (s.day_start > 0) { const dl = ((s.day_start - ctx.equity) / s.day_start) * 100; if (dl >= L.max_daily_loss_pct) return no(this.name, `daily loss ${dl.toFixed(1)}% hit limit`); }
+    if (s.peak > 0) { const dd = ((s.peak - ctx.equity) / s.peak) * 100; if (dd >= L.max_drawdown_pct) return no(this.name, `drawdown ${dd.toFixed(1)}% - firm halted, review needed`); }
+    if (ctx.open_symbol >= L.max_open_per_symbol) return no(this.name, 'already in a trade on this symbol');
+    if (ctx.open_total >= L.max_open_positions) return no(this.name, 'max open positions reached');
+    return yes(this.name, `risk OK, size x${s.mult.toFixed(2)}`);
   }
   learn(p, op, R, real, when) {
     if (!real) return null;
@@ -252,33 +260,38 @@ class RiskOfficer extends Agent {
   }
 }
 
-class SessionManager extends Agent {
+class SessionManager extends Leader {
   constructor() { super('SessionManager'); }
   cell(sym, h) { this.state.hours ??= {}; this.state.hours[sym] ??= {}; return (this.state.hours[sym][h] ??= [0, 0]); }
   review(ctx, p) {
     const [n, t] = this.cell(ctx.symbol, p.hour), need = CFG.leadership.session_min_samples, hh = String(p.hour).padStart(2, '0');
-    if (n < need) return { agent: this.name, approve: true, reason: `hour ${hh}: still learning (${n}/${need})`, metric: null, learnable: false };
-    const avg = t / n;
-    return { agent: this.name, approve: avg >= 0, reason: `hour ${hh}: avg ${avg >= 0 ? '+' : ''}${avg.toFixed(2)}R over ${n} ideas`, metric: r3(avg), learnable: true };
+    if (n < need) return yes(this.name, `hour ${hh}: still learning (${n}/${need})`);
+    const avg = t / n, blocked = !!(this.state.blocked ??= {})[`${ctx.symbol}:${p.hour}`];
+    return { agent: this.name, approve: !blocked, reason: `hour ${hh}: avg ${sgn(avg)}R over ${n} ideas${blocked ? ' (blocked)' : ''}`, metric: r3(avg), learnable: true };
   }
   learn(p, op, R) {
-    if (op.learnable) this.score(op.approve === R > 0);
-    const c = this.cell(p.symbol, p.hour), before = c[0] ? c[1] / c[0] : 0;
+    this.grade(op, R);
+    const c = this.cell(p.symbol, p.hour);
     c[0] += 1; c[1] += R;
-    const after = c[1] / c[0];
-    if (c[0] >= CFG.leadership.session_min_samples && (before >= 0) !== (after >= 0)) {
-      return `SessionManager hour ${String(p.hour).padStart(2, '0')} now ${after >= 0 ? 'OPEN' : 'BLOCKED'} (${after.toFixed(2)}R)`;
-    }
-    return null;
+    const after = c[1] / c[0], key = `${p.symbol}:${p.hour}`, flags = (this.state.blocked ??= {}), was = !!flags[key];
+    let now = was;
+    if (c[0] >= CFG.leadership.session_min_samples) now = after < -0.1 ? true : after > 0.1 ? false : was;
+    flags[key] = now;
+    if (now === was) return null;
+    const hh = String(p.hour).padStart(2, '0');
+    this.notes.push(['hour', `الساعة ${hh}:00 على ${p.symbol} صارت ` + (now
+      ? `ممنوعة: آخر ${c[0]} فكرة بهالساعة متوسطها ${sgn(after)}R خسارة.`
+      : `مفتوحة: آخر ${c[0]} فكرة بهالساعة متوسطها ${sgn(after)}R ربح.`)]);
+    return `SessionManager hour ${hh} now ${now ? 'BLOCKED' : 'OPEN'} (${sgn(after)}R)`;
   }
 }
 
-class ExperienceDirector extends Agent {
+class ExperienceDirector extends Leader {
   constructor() { super('ExperienceDirector'); }
   mem(s) { this.state.mem ??= {}; return (this.state.mem[s] ??= []); }
   review(ctx, p) {
     const L = CFG.leadership, mem = this.mem(ctx.symbol);
-    if (mem.length < L.experience_min_memory) return { agent: this.name, approve: true, reason: `memory ${mem.length}/${L.experience_min_memory} - still learning`, metric: null, learnable: false };
+    if (mem.length < L.experience_min_memory) return yes(this.name, `memory ${mem.length}/${L.experience_min_memory} - still learning`);
     const k = FEATURES.length, mu = new Array(k).fill(0), sd = new Array(k).fill(0);
     for (const m of mem) for (let j = 0; j < k; j++) mu[j] += m[j] / mem.length;
     for (const m of mem) for (let j = 0; j < k; j++) sd[j] += (m[j] - mu[j]) ** 2 / mem.length;
@@ -287,14 +300,127 @@ class ExperienceDirector extends Agent {
     const near = mem.map((m) => [Math.hypot(...x.map((v, j) => (m[j] - v) / sd[j])), m[k]])
       .sort((a, b) => a[0] - b[0]).slice(0, Math.min(L.experience_k, mem.length)).map((z) => z[1]);
     const avg = near.reduce((a, b) => a + b, 0) / near.length, wins = near.filter((r) => r > 0).length / near.length;
-    return { agent: this.name, approve: avg >= L.experience_min_r, reason: `${near.length} similar past setups: avg ${avg >= 0 ? '+' : ''}${avg.toFixed(2)}R, win ${Math.round(wins * 100)}%`, metric: r3(avg), learnable: true };
+    return { agent: this.name, approve: avg >= L.experience_min_r, reason: `${near.length} similar past setups: avg ${sgn(avg)}R, win ${Math.round(wins * 100)}%`, metric: r3(avg), learnable: true };
   }
   learn(p, op, R) {
-    if (op.learnable) this.score(op.approve === R > 0);
+    this.grade(op, R);
     const mem = this.mem(p.symbol);
     mem.push([...FEATURES.map((f) => Math.round(p.features[f] * 1e4) / 1e4), r3(R)]);
-    if (mem.length > 3000) mem.splice(0, mem.length - 3000);
-    return mem.length === CFG.leadership.experience_min_memory ? `ExperienceDirector now has enough memory for ${p.symbol} and starts judging` : null;
+    if (mem.length > MEM_KEEP) mem.splice(0, mem.length - MEM_KEEP);
+    this.state.total ??= {};
+    const n = (this.state.total[p.symbol] = (this.state.total[p.symbol] || 0) + 1);
+    if (n === CFG.leadership.experience_min_memory) {
+      this.notes.push(['memory', `صار عنده ${n} صفقة بالذاكرة على ${p.symbol}، ومن هسه يقارن كل فكرة جديدة بأشباهها القديمة ويرفض اللي تشبه الخاسرة.`]);
+      return `ExperienceDirector now has enough memory for ${p.symbol} and starts judging`;
+    }
+    if (n % 100 === 0) {
+      const wins = mem.slice(-100).filter((m) => m[m.length - 1] > 0).length;
+      this.notes.push(['memory', `ذاكرته على ${p.symbol} وصلت ${n} صفقة. بآخر 100: ${wins} ربحت و${100 - wins} خسرت، وصار يميّز أشباهها بدقة أكبر.`]);
+    }
+    return null;
+  }
+}
+
+const TREND = { with: 'ويا الترند الكبير', against: 'عكس الترند الكبير', flat: 'والسوق بدون ترند واضح' };
+const RSI = { low: 'والزخم بعده بأوله', mid: 'والزخم متوسط', high: 'والزخم عالي', stretched: 'والزخم مستنفد (RSI متشبع)' };
+const VOL = { calm: 'والسوق هادي', normal: 'والتذبذب طبيعي', wild: 'والسوق متقلب' };
+const SESSION = { asia: 'وقت جلسة آسيا (00-07)', london: 'وقت جلسة لندن (07-12)', newyork: 'وقت جلسة نيويورك (12-17)', late: 'آخر النهار (17-24)' };
+
+function signature(p) {
+  const f = p.features, h = p.hour;
+  const trend = f.trend > 0.3 ? 'with' : f.trend < -0.3 ? 'against' : 'flat';
+  const rsi = f.rsi < 40 ? 'low' : f.rsi < 60 ? 'mid' : f.rsi < 70 ? 'high' : 'stretched';
+  const vol = f.vol < 0.33 ? 'calm' : f.vol < 0.66 ? 'normal' : 'wild';
+  const session = h < 7 ? 'asia' : h < 12 ? 'london' : h < 17 ? 'newyork' : 'late';
+  return `${p.symbol}|${p.direction}|${trend}|${rsi}|${vol}|${session}`;
+}
+function describe(sig) {
+  const [sym, d, trend, rsi, vol, session] = sig.split('|');
+  return `${d === '1' ? 'شراء' : 'بيع'} ${sym} ${TREND[trend]} ${RSI[rsi]} ${VOL[vol]} ${SESSION[session]}`;
+}
+
+class MistakeKeeper extends Leader {
+  constructor() { super('MistakeKeeper'); }
+  book() { return (this.state.sig ??= {}); } // signature -> [n, sum_r, losses, avoided, active]
+  static MILESTONES = [1, 3, 10, 25, 50, 100, 250, 500];
+  bad(rec) { return rec.length > 4 && rec[4] === 1; }
+  judge(rec) {
+    while (rec.length < 5) rec.push(0);
+    const avg = rec[1] / rec[0];
+    if (!rec[4] && rec[0] >= 3 && rec[2] >= 3 && avg < 0) rec[4] = 1;
+    else if (rec[4] && avg > 0.15) rec[4] = 0;
+  }
+  review(ctx, p) {
+    const rec = this.book()[signature(p)];
+    if (rec && this.bad(rec)) return no(this.name, `known mistake: ${rec[2]} losses in ${rec[0]} (${sgn(rec[1] / rec[0])}R avg)`, r3(rec[1] / rec[0]), true);
+    return yes(this.name, rec ? `seen ${rec[0]}x, avg ${sgn(rec[1] / rec[0])}R` : 'new setup');
+  }
+  learn(p, op, R) {
+    const sig = signature(p), rec = (this.book()[sig] ??= [0, 0, 0, 0, 0]), wasBad = this.bad(rec);
+    rec[0] += 1; rec[1] = Math.round((rec[1] + R) * 1e4) / 1e4; rec[2] += R < 0 ? 1 : 0;
+    this.judge(rec);
+    const nowBad = this.bad(rec);
+    if (op.learnable) this.score(op.approve === R > 0);
+    const desc = describe(sig);
+    if (nowBad && !wasBad) {
+      this.notes.push(['rule', `قاعدة جديدة - ممنوع: ${desc}. جربناها ${rec[0]} مرات وخسرنا ${rec[2]} (المجموع ${sgn(rec[1], 1)} R). ما راح نكررها.`]);
+      return `MistakeKeeper new rule: never ${sig}`;
+    }
+    if (wasBad && !nowBad) {
+      this.notes.push(['rule', `شلنا قاعدة: ${desc}. الأدلة الجديدة بيّنت إنها مو غلطة دائماً (${rec[0]} مرات، المجموع ${sgn(rec[1], 1)} R).`]);
+      return `MistakeKeeper lifted rule ${sig}`;
+    }
+    if (wasBad && !op.approve && R < 0) {
+      rec[3] += 1;
+      if (MistakeKeeper.MILESTONES.includes(rec[3])) {
+        this.notes.push(['avoided', `منعنا تكرار غلطة: ${desc}. الصفقة جانت راح تخسر ${sgn(R)}R (هاي المرة رقم ${rec[3]} اللي القاعدة تحمينا بيها).`]);
+      }
+      return `MistakeKeeper avoided a repeat of ${sig}`;
+    }
+    return null;
+  }
+  get rules() {
+    return Object.entries(this.book()).filter(([, v]) => this.bad(v))
+      .map(([k, v]) => ({ text: describe(k), n: v[0], sum_r: v[1], losses: v[2], avoided: v[3] }));
+  }
+}
+
+// ------------------------------------------------------------ the knowledge book: 1 real change = 1 XP
+const LIMIT_MEANING = {
+  TrendGuard: 'أقصى تداول عكس الترند الكبير (ATR)', VolatilityGuard: 'أعلى تذبذب مسموح (ترتيب 0-1)',
+  ChaseGuard: 'أكبر شمعة مسموح نلحكها (ATR)', CostGuard: 'أعلى نسبة سبريد إلى الستوب', ExhaustionGuard: 'أعلى RSI مسموح باتجاه الصفقة',
+};
+const SOURCE = { real: 'حساب حقيقي', demo: 'حساب ديمو', paper: 'تداول ورقي على السوق الحقيقي', history: 'تدريب على تاريخ السوق الحقيقي',
+  backtest: 'اختبار تاريخي', simulation: 'محاكاة', shadow: 'فكرة مرفوضة تابعناها' };
+const TIERS = ['ضعيف', 'عادي', 'موثوق', 'نجم'];
+const tier = (w) => (w < 0.8 ? TIERS[0] : w < 1.25 ? TIERS[1] : w < 2 ? TIERS[2] : TIERS[3]);
+
+class KnowledgeBook {
+  constructor(s) { Object.assign(this, { xp: 0, items: [], anchors: {}, counts: {} }, s || {}); }
+  dump() { return { xp: this.xp, items: this.items, anchors: this.anchors, counts: this.counts }; }
+  get level() { return Math.floor(this.xp / XP_PER_LEVEL) + 1; }
+  add(agent, kind, text, symbol, source, when, trade = '') {
+    this.xp += 1;
+    this.counts[kind] = (this.counts[kind] || 0) + 1;
+    const item = { n: this.xp, level: this.level, time: tstr(when), agent, kind, symbol, text, source: SOURCE[source] || source, trade };
+    this.items.push(item);
+    if (this.items.length > MAX_ITEMS) this.items.splice(0, this.items.length - MAX_ITEMS);
+    return item;
+  }
+  reviewMaker(m, sym, graded) {
+    const key = `tier:${m.name}:${sym}`, w = m.weight(sym), t = tier(w), old = this.anchors[key] || 'عادي';
+    if (t === old || graded < 5) return null;
+    this.anchors[key] = t;
+    const [n, total] = m.perf(sym), up = TIERS.indexOf(t) > TIERS.indexOf(old);
+    return `${AR[m.name]} ${up ? 'ارتفع' : 'نزل'} من «${old}» إلى «${t}» على ${sym}: ثقة ×${w.toFixed(2)} بعد ${n} فكرة (متوسط ${sgn(n ? total / n : 0)}R بالفكرة). صوته صار ${up ? 'أقوى' : 'أضعف'} بالقرار.`;
+  }
+  reviewReviewer(r, sym) {
+    const key = `limit:${r.name}:${sym}`, lim = r.limit(sym), old = this.anchors[key] ?? r.init;
+    if (Math.abs(lim - old) < 0.1 * (r.hi - r.lo)) return null;
+    this.anchors[key] = lim;
+    const tighter = lim < old;
+    return `${AR[r.name]} صار ${tighter ? 'أشد' : 'أرخى'} على ${sym}: ${LIMIT_MEANING[r.name] || 'الحد'} تغيّر من ${old.toFixed(2)} إلى ${lim.toFixed(2)}. `
+      + (tighter ? 'الصفقات اللي وافق عليها بهالمنطقة جانت تخسر.' : 'الأفكار اللي رفضها بهالمنطقة جانت راح تربح.');
   }
 }
 
@@ -319,20 +445,20 @@ function trackSummary(recs) {
     expectancy_r: net / rs.length, max_dd_r: dd, net_r: net };
 }
 
-function graduation(recs) {
+function graduation(track) {
+  const recs = [...(track.demo || []), ...(track.paper || [])].sort((a, b) => (a.time < b.time ? -1 : 1));
   const g = CFG.graduation, s = trackSummary(recs), pf = s.profit_factor ?? Infinity;
   const checks = [
-    { ok: s.trades >= g.min_trades, text: `demo trades ${s.trades}/${g.min_trades}` },
-    { ok: pf >= g.min_profit_factor, text: `profit factor ${s.trades ? (s.profit_factor ?? Infinity).toFixed(2) : '0.00'} (need ${g.min_profit_factor})` },
+    { ok: s.trades >= g.min_trades, text: `demo/paper trades ${s.trades}/${g.min_trades}` },
+    { ok: s.trades > 0 && pf >= g.min_profit_factor, text: `profit factor ${s.trades ? (s.profit_factor ?? Infinity).toFixed(2) : '0.00'} (need ${g.min_profit_factor})` },
     { ok: s.max_dd_r <= g.max_drawdown_r, text: `max drawdown ${s.max_dd_r.toFixed(1)}R (max ${g.max_drawdown_r})` },
   ];
-  if (!s.trades) checks[1].ok = false;
   return { ok: checks.every((c) => c.ok), checks, need: g };
 }
 
-// ------------------------------------------------------------ simulated broker
+// ------------------------------------------------------------ virtual broker
 class SimBroker {
-  constructor(spec, balance) { Object.assign(this, { spec, balance, equity: balance, positions: new Map(), next: 1, last: {} }); }
+  constructor(spec, balance) { Object.assign(this, { spec, balance, equity: balance, positions: new Map(), next: 800000001, last: {} }); }
   pnl(p, px) { return ((p.dir * (px - p.entry)) / this.spec.tick_size) * this.spec.tick_value * p.volume; }
   setBar(sym, bar, spread) {
     this.last[sym] = [bar, spread];
@@ -364,17 +490,43 @@ class SimBroker {
 class Company {
   constructor(saved, emit) {
     this.emit = emit;
-    this.makers = MAKERS(); this.reviewers = REVIEWERS(); this.leaders = [new RiskOfficer(), new SessionManager(), new ExperienceDirector()];
+    this.makers = MAKERS(); this.reviewers = REVIEWERS();
+    this.leaders = [new RiskOfficer(), new SessionManager(), new ExperienceDirector(), new MistakeKeeper()];
     this.by = Object.fromEntries(this.agents.map((a) => [a.name, a]));
     for (const a of this.agents) a.load(saved?.agents?.[a.name]);
     this.track = saved?.track || {};
     this.ceo = saved?.ceo || { proposals: 0, approved: 0, rejected: 0 };
-    this.pending = new Map(); this.shadows = []; this.lastIdea = {};
+    this.book = new KnowledgeBook(saved?.knowledge);
+    this.seen = saved?.seen || {};              // symbol -> [[startMs, endMs], ...] already learned from
+    this.shadows = saved?.shadows || [];
+    this.lastIdea = saved?.last_idea || {};
+    this.pending = new Map();                   // virtual trades die with the virtual broker
   }
   get agents() { return [...this.makers, ...this.reviewers, ...this.leaders]; }
-  dump() { return { agents: Object.fromEntries(this.agents.map((a) => [a.name, a.dump()])), track: this.track, ceo: this.ceo }; }
+  get risk() { return this.by.RiskOfficer; }
+  dump() {
+    return { agents: Object.fromEntries(this.agents.map((a) => [a.name, a.dump()])), track: this.track, ceo: this.ceo,
+      knowledge: this.book.dump(), seen: this.seen, shadows: this.shadows, last_idea: this.lastIdea };
+  }
+
+  isSeen(sym, t) { return (this.seen[sym] || []).some(([a, b]) => a <= t && t <= b); }
+  freshBar(sym, t) {
+    if (this.isSeen(sym, t)) return false;
+    const rs = (this.seen[sym] ??= []);
+    const hit = rs.find((r) => (r[1] < t && t <= r[1] + SEEN_GAP) || (r[0] - SEEN_GAP <= t && t < r[0]));
+    if (hit) { hit[0] = Math.min(hit[0], t); hit[1] = Math.max(hit[1], t); } else rs.push([t, t]);
+    rs.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const r of rs) {
+      const last = merged[merged.length - 1];
+      if (last && r[0] <= last[1] + SEEN_GAP) last[1] = Math.max(last[1], r[1]); else merged.push([r[0], r[1]]);
+    }
+    this.seen[sym] = merged;
+    return true;
+  }
 
   decide(ctx, broker) {
+    if (!this.freshBar(ctx.symbol, ctx.time)) return;
     const votes = this.makers.map((m) => m.vote(ctx));
     const [dir, score, why] = floorDecision(votes);
     this.emit('scan', { symbol: ctx.symbol, time: tstr(ctx.time), score: r3(score), votes: votes.map((v) => ({ agent: v.agent, direction: v.direction })) });
@@ -383,7 +535,7 @@ class Company {
     const t = CFG.trade, r = ctx.row, slDist = t.sl_atr * atr, entry = dir > 0 ? ctx.ask : ctx.bid;
     const p = { id: uid(), symbol: ctx.symbol, time: tstr(ctx.time), direction: dir, score, entry, sl: entry - dir * slDist,
       tp: entry + dir * t.rr * slDist, sl_dist: slDist, spread: ctx.ask - ctx.bid, hour: new Date(ctx.time).getUTCHours(),
-      account_mode: 'simulation', votes, reviews: [], leaders: [], approved: false, verdict: '', volume: 0, risk_money: 0, ticket: null,
+      account_mode: ctx.account_mode, votes, reviews: [], leaders: [], approved: false, verdict: '', volume: 0, risk_money: 0, ticket: null,
       features: { trend: dir * fnum(r.dist200), rsi: dir > 0 ? fnum(r.rsi, 50) : 100 - fnum(r.rsi, 50), adx: fnum(r.adx),
         vol: fnum(r.atr_rank, 0.5), mom: dir * fnum(r.macd_atr), score: Math.abs(score), body: dir * fnum(r.body) } };
     p.reviews = this.reviewers.map((x) => x.review(ctx, p));
@@ -391,11 +543,12 @@ class Company {
     const blockers = [...p.reviews, ...p.leaders].filter((o) => !o.approve);
     if (blockers.length) p.verdict = 'REJECTED by ' + blockers.map((o) => `${o.agent} (${o.reason})`).join(', ');
     else {
-      const risk = (ctx.balance * CFG.leadership.risk_per_trade_pct) / 100 * this.by.RiskOfficer.state.mult;
+      const risk = (ctx.balance * CFG.leadership.risk_per_trade_pct) / 100 * this.risk.state.mult;
       const [vol, real] = lotSize(ctx.spec, slDist, risk);
       if (vol == null) p.verdict = `REJECTED by CEO (minimum lot risks more than ${risk.toFixed(2)})`;
       else {
-        Object.assign(p, { approved: true, volume: vol, risk_money: real, verdict: `APPROVED by CEO - all ${blockers.length + p.reviews.length + p.leaders.length} agents agree, ${vol} lots, risk ${real.toFixed(2)}` });
+        const n = p.reviews.length + p.leaders.length;
+        Object.assign(p, { approved: true, volume: vol, risk_money: real, verdict: `APPROVED by CEO - all ${n} agents agree, ${vol} lots, risk ${real.toFixed(2)}` });
         p.ticket = broker.open(ctx.symbol, dir, vol, p.sl, p.tp);
         this.pending.set(p.ticket, p);
       }
@@ -412,7 +565,7 @@ class Company {
   updateShadows(sym, bar) {
     this.shadows = this.shadows.filter((s) => {
       const p = s.p;
-      if (p.symbol !== sym || bar.time <= Date.parse(p.time.replace(' ', 'T') + 'Z')) return true;
+      if (p.symbol !== sym || bar.time <= tms(p.time)) return true;
       let px = checkExit(p.direction, p.sl, p.tp, bar, p.spread);
       if (px == null) { if (--s.left > 0) return true; px = markPrice(p.direction, bar, p.spread); }
       this.learn(p, (p.direction * (px - p.entry)) / p.sl_dist, false, bar.time, '');
@@ -425,7 +578,7 @@ class Company {
     if (!p) return;
     this.pending.delete(ticket);
     const R = p.risk_money > 0 ? profit / p.risk_money : 0;
-    (this.track.simulation ??= []).push({ r: r3(R), profit: Math.round(profit * 100) / 100, time: tstr(when), symbol: p.symbol });
+    (this.track[p.account_mode] ??= []).push({ r: r3(R), profit: Math.round(profit * 100) / 100, time: tstr(when), symbol: p.symbol });
     this.learn(p, R, true, when, Math.round(profit * 100) / 100);
   }
 
@@ -434,8 +587,96 @@ class Company {
     for (const v of p.votes) ch.push([v.agent, this.by[v.agent].learn(p.symbol, v, p.direction, R)]);
     for (const o of p.reviews) ch.push([o.agent, this.by[o.agent].learn(p.symbol, o, R)]);
     for (const o of p.leaders) ch.push([o.agent, this.by[o.agent].learn(p, o, R, real, when)]);
+    this.writeKnowledge(p, R, real, when, profit);
     this.emit('lesson', { id: p.id, symbol: p.symbol, side: p.direction > 0 ? 'BUY' : 'SELL', kind: real ? 'REAL' : 'SHADOW',
       r: r3(R), profit, time: tstr(when), changes: ch.filter(([, m]) => m).map(([agent, text]) => ({ agent, text })) });
+  }
+
+  writeKnowledge(p, R, real, when, profit) {
+    const source = real ? p.account_mode : 'shadow', before = this.book.level, fresh = [];
+    const add = (agent, kind, text) => fresh.push(this.book.add(agent, kind, text, p.symbol, source, when, p.id));
+    if (real) {
+      const makers = p.votes.filter((v) => v.direction === p.direction).map((v) => AR[v.agent]).join('، ');
+      const money = typeof profit === 'number' ? ` (${sgn(profit)})` : '';
+      add('CEO', 'trade', `صفقة ${p.direction > 0 ? 'شراء' : 'بيع'} ${p.symbol} ${R > 0 ? 'ربحت' : 'خسرت'} ${sgn(R)}R${money}. اقترحها: ${makers}. انحفظت بالذاكرة وكل عضو صحّح نفسه حسب نتيجتها.`);
+    }
+    for (const v of p.votes) {
+      if (!v.direction) continue;
+      const m = this.by[v.agent], text = this.book.reviewMaker(m, p.symbol, m.perf(p.symbol)[0]);
+      if (text) add(m.name, 'trust', text);
+    }
+    for (const o of p.reviews) {
+      const text = this.book.reviewReviewer(this.by[o.agent], p.symbol);
+      if (text) add(o.agent, 'limit', text);
+    }
+    for (const ld of this.leaders) { for (const [kind, text] of ld.notes) add(ld.name, kind, text); ld.notes.length = 0; }
+    for (const it of fresh) this.emit('knowledge', { ...it, xp: this.book.xp });
+    if (this.book.level > before) this.emit('levelup', { level: this.book.level, xp: this.book.xp });
+  }
+}
+
+// ------------------------------------------------------------ where the brain lives
+// In the Claude app: this person's private space in the artifact's database (follows them across devices).
+// Anywhere else: this device's storage.
+class BrainStore {
+  constructor() { this.db = null; this.uid = null; this.last = {}; this.chain = Promise.resolve(); this.where = 'هذا الجهاز'; }
+  async connect() {
+    try {
+      const c = globalThis.claude;
+      if (!c?.use) return;
+      const timeout = new Promise((r) => setTimeout(() => r(null), 10000));
+      const [db, user] = await Promise.race([Promise.all([c.use('db'), c.use('user')]), timeout.then(() => [null, null])]);
+      const id = db && user ? await user.id() : null;
+      if (db && id) { this.db = db; this.uid = id; this.where = 'حسابك (يتزامن بين أجهزتك)'; }
+    } catch { /* stay on this device */ }
+  }
+  ref(name) { return this.db.doc(`data/users/${this.uid}/${name}`); }
+  split(brain) {
+    const { agents, knowledge, ...core } = brain;
+    const ed = agents.ExperienceDirector;
+    const lean = { ...agents, ExperienceDirector: { ...ed, state: { ...ed.state, mem: {} } } };
+    const docs = { core: { v: 2, ...core, agents: lean, knowledge: { ...knowledge, items: [] } }, memory: { mem: ed.state.mem || {} } };
+    const items = knowledge.items;
+    for (let i = 0; i * 300 < MAX_ITEMS; i++) docs[`book${i}`] = { items: items.slice(i * 300, (i + 1) * 300) };
+    return docs;
+  }
+  join(docs) {
+    if (!docs.core) return null;
+    const b = docs.core;
+    b.agents.ExperienceDirector.state.mem = docs.memory?.mem || {};
+    b.knowledge.items = [];
+    for (let i = 0; docs[`book${i}`]; i++) b.knowledge.items.push(...docs[`book${i}`].items);
+    return b;
+  }
+  async load() {
+    let local = null;
+    try { local = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { /* none */ }
+    if (!this.db) return local;
+    try {
+      const names = ['core', 'memory', ...Array.from({ length: Math.ceil(MAX_ITEMS / 300) }, (_, i) => `book${i}`)];
+      const snaps = await Promise.all(names.map((n) => this.ref(n).get()));
+      const docs = {};
+      snaps.forEach((s, i) => { if (s.exists) { docs[names[i]] = s.data(); this.last[names[i]] = JSON.stringify(s.data()); } });
+      const remote = this.join(JSON.parse(JSON.stringify(docs)));
+      // keep whichever brain has learned more (e.g. it trained offline on this device)
+      if (remote && (!local || (remote.knowledge?.xp || 0) >= (local.knowledge?.xp || 0))) return remote;
+      return local;
+    } catch { return local; }
+  }
+  save(brain) {
+    try { localStorage.setItem(STORE, JSON.stringify(brain)); } catch { /* storage full or blocked */ }
+    if (!this.db) return this.chain;
+    const docs = this.split(brain);
+    this.chain = this.chain.then(async () => {
+      for (const [name, body] of Object.entries(docs)) {
+        const s = JSON.stringify(body);
+        if (this.last[name] === s) continue;   // write only what changed, one write at a time
+        try { await this.ref(name).set(body); this.last[name] = s; } catch (e) {
+          if (e?.code === 'quota_exceeded' || e?.code === 'invalid_argument' || e?.code === 'revoked') { this.db = null; this.where = 'هذا الجهاز'; return; }
+        }
+      }
+    });
+    return this.chain;
   }
 }
 
@@ -443,66 +684,117 @@ class Company {
 export class LocalEngine {
   constructor() {
     this.events = []; this.seq = 0; this.status = 'stopped'; this.message = 'متوقف'; this.account = null; this.timer = null;
-    this.company = new Company(this.loadBrain(), (k, d) => this.push(k, d));
+    this.mode = null; this.broker = null; this.dirty = false;
+    this.store = new BrainStore();
+    this.company = new Company(null, (k, d) => this.push(k, d));
+    this.ready = this.init();
   }
-  loadBrain() { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { return null; } }
-  saveBrain() { try { localStorage.setItem(STORE, JSON.stringify(this.company.dump())); } catch { /* storage unavailable */ } }
-  push(kind, data) { this.events.push({ seq: ++this.seq, kind, at: Date.now() / 1000, data }); if (this.events.length > 500) this.events.shift(); }
+  async init() {
+    await this.store.connect();
+    const saved = await this.store.load();
+    this.company = new Company(saved, (k, d) => this.push(k, d));
+  }
+  saveBrain() { this.dirty = false; return this.store.save(this.company.dump()); }
+  push(kind, data) { this.events.push({ seq: ++this.seq, kind, at: Date.now() / 1000, data }); if (this.events.length > 500) this.events.shift(); if (kind === 'knowledge' || kind === 'lesson') this.dirty = true; }
   log(msg, level = 'info') { this.push('system', { level, msg }); }
 
   async handle(method, path, body = {}) {
+    await this.ready;
     const [route, q] = path.split('?');
-    if (route === 'state') return this.snapshot(Number(new URLSearchParams(q).get('since') || 0));
+    const qs = new URLSearchParams(q || '');
+    if (route === 'state') return this.snapshot(Number(qs.get('since') || 0));
+    if (route === 'knowledge') return this.knowledge(qs.get('agent') || '', qs.get('kind') || '', Number(qs.get('before') || 0), Number(qs.get('limit') || 200));
     if (route === 'accounts' && method === 'GET') return { accounts: [] };
-    if (route === 'simulation/start') { this.start(body.speed || 3, !!body.fresh); return { ok: true }; }
+    if (route === 'training/start') { await this.start(body.balance ?? 1000, body.speed ?? 10); return { ok: true }; }
     if (route === 'stop') { this.stop(); return { ok: true }; }
     throw new Error('ربط حسابات MT5 والتداول الحقيقي يشتغل بس من برنامج الكمبيوتر (ويندوز).');
   }
 
-  newMarket() {
-    const seed = Math.floor(Math.random() * 1e6);
-    this.data = Object.fromEntries(Object.entries(SIM).map(([s, [px, k]]) => [s, addIndicators(synthetic(12000, seed + k, px))]));
-    this.n = Math.min(...Object.values(this.data).map((d) => d.length));
-    this.i = WARMUP;
-  }
-
-  start(speed, fresh) {
-    if (this.timer) throw new Error('الشركة شغالة. وقّفها أول.');
-    if (fresh) { try { localStorage.removeItem(STORE); } catch { /* ignore */ } }
-    this.company = new Company(fresh ? null : this.loadBrain(), (k, d) => this.push(k, d));
-    const b = CFG.backtest;
-    this.spec = { tick_size: b.tick_size, tick_value: b.tick_value, volume_min: b.volume_min, volume_max: b.volume_max, volume_step: b.volume_step };
-    this.broker = new SimBroker(this.spec, b.initial_balance);
-    this.newMarket();
-    this.status = 'running';
-    this.message = `محاكاة على الموبايل: ${Object.keys(SIM).join(', ')} - ${speed} شمعة بالثانية`;
-    this.log(this.message);
-    this.steps = 0;
-    this.timer = setInterval(() => this.step(), 1000 / Math.max(0.2, speed));
-  }
-
-  stop() {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null; this.saveBrain();
-    this.status = 'stopped'; this.message = 'متوقف. اللي تعلمته الشركة محفوظ بهذا الجهاز.';
-    this.log(this.message);
-  }
-
-  step() {
-    if (this.i >= this.n) { this.newMarket(); this.log('سوق جديد - الشركة تكمل بنفس اللي تعلمته.'); }
-    const co = this.company, br = this.broker, spread = CFG.backtest.spread_points * CFG.backtest.point;
-    let row;
-    for (const [sym, rows] of Object.entries(this.data)) {
-      row = rows[this.i];
-      for (const [t, pr, w] of br.setBar(sym, row, spread)) co.onClose(t, pr, w);
-      co.updateShadows(sym, row);
-      const [bid, ask] = br.quote(sym);
-      co.decide({ symbol: sym, time: row.time, row, prev: rows[this.i - 1], bid, ask, spec: this.spec, balance: br.balance,
-        equity: br.equity, open_total: br.count(), open_symbol: br.count(sym) }, br);
+  async loadData() {
+    if (this.data) return;
+    const sets = [];
+    for (const d of DATA) {
+      const res = await fetch(d.url);
+      if (!res.ok) throw new Error(`ما كدرت أحمّل بيانات السوق (${d.symbol})`);
+      sets.push([d.symbol, addIndicators(parseCsv(await res.text()))]);
     }
-    this.i += 1;
-    this.account = { login: 'SIM', server: 'Simulation', currency: 'USD', mode: 'simulation', balance: br.balance, equity: br.equity, leverage: 500, name: 'محاكاة', bar_time: tstr(row.time) };
-    if (++this.steps % 25 === 0) this.saveBrain();
+    this.data = Object.fromEntries(sets);
+  }
+
+  async start(balance, speed) {
+    if (this.timer) throw new Error('الشركة شغالة. وقّفها أول.');
+    balance = Number(balance);
+    if (!(balance >= 10 && balance <= 10000000)) throw new Error('المبلغ لازم يكون بين 10 و 10,000,000');
+    this.status = 'connecting'; this.message = 'تحميل أسعار السوق الحقيقية...';
+    await this.loadData();
+    const co = this.company, b = CFG.backtest;
+    co.pending.clear();
+    co.risk.useAccount(`history:${Date.now()}`);
+    this.spec = { tick_size: b.tick_size, tick_value: b.tick_value, volume_min: b.volume_min, volume_max: b.volume_max, volume_step: b.volume_step };
+    this.broker = new SimBroker(this.spec, balance);
+    this.timeline = [];
+    for (const [sym, rows] of Object.entries(this.data)) for (let i = WARMUP; i < rows.length; i++) this.timeline.push([rows[i].time, sym, i]);
+    this.timeline.sort((x, y) => x[0] - y[0]);
+    this.pos = 0;
+    this.fresh = this.timeline.filter(([t, s]) => !co.isSeen(s, t)).length;
+    this.done = 0;
+    const first = tstr(this.timeline[0][0]).slice(0, 10), last = tstr(this.timeline[this.timeline.length - 1][0]).slice(0, 10);
+    this.span = `${Object.keys(this.data).join(', ')} ${first} → ${last}`;
+    if (!this.fresh) {
+      this.status = 'stopped';
+      this.message = `الشركة تعلمت من كل هالبيانات الحقيقية قبل (${this.span}). خبرة جديدة تجي من برنامج الكمبيوتر: التداول الورقي أو الديمو على السوق المباشر، أو التدريب على تاريخ حسابك بـ MT5.`;
+      this.log(this.message, 'warn');
+      return;
+    }
+    this.mode = 'history'; this.status = 'running';
+    this.message = `تدريب على السوق الحقيقي: ${this.span} (${CFG.timeframe}) - ${this.fresh} شمعة جديدة - رصيد وهمي ${balance.toLocaleString('en-US')}`;
+    this.log(this.message);
+    const perTick = speed > 0 ? Math.max(1, Math.round(speed / 20)) : 60;
+    const every = speed > 0 ? Math.max(16, 1000 / speed * perTick) : 16;
+    this.lastSave = Date.now();
+    this.timer = setInterval(() => this.step(perTick), every);
+  }
+
+  stop(msg) {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null; this.mode = null;
+    this.company.pending.clear();
+    this.saveBrain();
+    this.status = 'stopped'; this.message = msg || `متوقف. اللي تعلمته الشركة محفوظ (${this.store.where}).`;
+    this.log(this.message);
+  }
+
+  step(n) {
+    const co = this.company, br = this.broker, spread = CFG.backtest.spread_points * CFG.backtest.point;
+    let learned = 0, t = null;
+    while (learned < n && this.pos < this.timeline.length) {
+      const [time, sym, i] = this.timeline[this.pos++];
+      const rows = this.data[sym], row = rows[i];
+      t = time;
+      for (const [tk, pr, w] of br.setBar(sym, row, spread)) co.onClose(tk, pr, w);
+      co.updateShadows(sym, row);
+      if (co.isSeen(sym, time)) continue;
+      const [bid, ask] = br.quote(sym);
+      co.decide({ symbol: sym, time, row, prev: rows[i - 1], bid, ask, spec: this.spec, balance: br.balance, equity: br.equity,
+        open_total: br.count(), open_symbol: br.count(sym), account_mode: 'history' }, br);
+      learned++; this.done++;
+    }
+    if (t != null) {
+      this.account = { login: 'TRAIN', server: 'تاريخ السوق الحقيقي', currency: 'USD', mode: 'history', balance: br.balance, equity: br.equity,
+        leverage: 0, name: 'تدريب', bar_time: tstr(t), progress: r3(this.done / this.fresh) };
+    }
+    if (this.pos >= this.timeline.length) {
+      this.stop(`خلص التدريب: تعلموا من كل البيانات الحقيقية المتوفرة (${this.span}). الخبرة الجديدة تجي من التداول الورقي أو الديمو على السوق المباشر من برنامج الكمبيوتر.`);
+      return;
+    }
+    if (this.dirty && Date.now() - this.lastSave > 20000) { this.lastSave = Date.now(); this.saveBrain(); }
+  }
+
+  knowledge(agent, kind, before, limit) {
+    const b = this.company.book;
+    const items = b.items.slice().reverse().filter((it) => (!agent || it.agent === agent) && (!kind || it.kind === kind) && (!before || it.n < before));
+    const lim = clip(limit || 200, 1, 1000);
+    return { level: b.level, xp: b.xp, counts: b.counts, items: items.slice(0, lim), more: items.length > lim };
   }
 
   snapshot(since) {
@@ -511,9 +803,18 @@ export class LocalEngine {
     const symbols = syms.length ? syms : CFG.symbols;
     const base = (a) => ({ name: a.name, right: a.stats.right, wrong: a.stats.wrong, accuracy: a.accuracy });
     const per = (fn) => Object.fromEntries(symbols.map((s) => [s, fn(s)]));
-    const L = co.leaders, need = CFG.leadership.session_min_samples;
+    const [risk, session, exp, keeper] = co.leaders;
+    const blocked = {};
+    for (const [k, on] of Object.entries(session.state.blocked || {})) {
+      if (!on) continue;
+      const [s, h] = k.split(':');
+      (blocked[s] ??= []).push(Number(h));
+    }
+    Object.values(blocked).forEach((a) => a.sort((x, y) => x - y));
+    const rules = keeper.rules, b = co.book;
     return {
-      engine: { status: this.status, mode: this.timer ? 'simulation' : null, message: this.message, timeframe: CFG.timeframe, symbols: CFG.symbols, allow_real_money: false, local: true },
+      engine: { status: this.status, mode: this.mode, message: this.message, mode_name: this.mode ? SOURCE.history : '', real: false, budget: null,
+        timeframe: CFG.timeframe, symbols: CFG.symbols, history_files: DATA.map((d) => `${d.symbol} ${d.tf}`), local: true, brain_where: this.store.where },
       account: this.account,
       positions: this.broker ? this.broker.list() : [],
       ceo: co.ceo,
@@ -521,14 +822,15 @@ export class LocalEngine {
         makers: co.makers.map((m) => ({ ...base(m), trust: per((s) => m.weight(s)) })),
         reviewers: co.reviewers.map((r) => ({ ...base(r), start: r.init, min: r.lo, max: r.hi, limits: per((s) => r.limit(s)) })),
         leadership: [
-          { ...base(L[0]), size: L[0].state.mult, pause_until: L[0].state.pause_until, losing_streak: L[0].state.consec_losses },
-          { ...base(L[1]), blocked_hours: Object.fromEntries(Object.entries(L[1].state.hours || {}).map(([s, hs]) => [s,
-            Object.entries(hs).filter(([, [n, t]]) => n >= need && t / n < 0).map(([h]) => Number(h)).sort((a, b) => a - b)])) },
-          { ...base(L[2]), memory: Object.fromEntries(Object.entries(L[2].state.mem || {}).map(([s, m]) => [s, m.length])), memory_needed: CFG.leadership.experience_min_memory },
+          { ...base(risk), size: risk.state.mult, pause_until: risk.state.pause_until, losing_streak: risk.state.consec_losses },
+          { ...base(session), blocked_hours: blocked },
+          { ...base(exp), memory: Object.fromEntries(Object.entries(exp.state.mem || {}).map(([s, m]) => [s, m.length])), memory_needed: CFG.leadership.experience_min_memory },
+          { ...base(keeper), rules: rules.sort((x, y) => x.sum_r - y.sum_r).slice(0, 30), rules_total: rules.length, setups_known: Object.keys(keeper.book()).length },
         ],
       },
+      knowledge: { level: b.level, xp: b.xp, in_level: b.xp % XP_PER_LEVEL, per_level: XP_PER_LEVEL, counts: b.counts, recent: b.items.slice(-30).reverse() },
       track: Object.fromEntries(Object.entries(co.track).map(([m, r]) => [m, trackSummary(r)])),
-      graduation: graduation(co.track.demo || []),
+      graduation: graduation(co.track),
       events: this.events.filter((e) => e.seq > since),
       seq: this.seq,
     };

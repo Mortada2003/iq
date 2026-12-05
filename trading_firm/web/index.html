@@ -15,18 +15,26 @@
 <header class="topbar">
   <div class="brand">🏢 <b>شركة التداول</b></div>
   <div class="pill" id="status-pill"><span class="dot"></span><span id="status-text">متوقف</span></div>
+  <button class="level" id="level" title="اضغط حتى تشوف شنو تعلموا بالضبط">
+    <span class="lv">🎖️ مستوى <b id="lv-num">1</b></span>
+    <span class="xpbar"><i id="xp-fill"></i></span>
+    <small id="xp-text" dir="ltr">0/100 XP</small>
+  </button>
+  <div class="real-badge" id="real-badge">💰 تداول حقيقي</div>
   <div class="stat"><small>الحساب</small><b id="acc-name">—</b><span class="badge" id="acc-mode"></span></div>
   <div class="stat"><small>الرصيد</small><b id="acc-balance">—</b></div>
   <div class="stat"><small>الإيكويتي</small><b id="acc-equity">—</b></div>
   <div class="stat"><small>صفقات مفتوحة</small><b id="acc-open">0</b></div>
   <div class="controls">
-    <select id="sim-speed" title="سرعة المحاكاة">
-      <option value="1">1 شمعة/ث</option>
-      <option value="3" selected>3 شمعة/ث</option>
+    <label class="money" title="الرصيد الوهمي اللي يتدربون عليه">رصيد التدريب
+      <input id="train-balance" type="number" min="10" step="10" value="1000" dir="ltr"></label>
+    <select id="train-speed" title="سرعة التدريب">
+      <option value="2">2 شمعة/ث</option>
       <option value="10">10 شمعة/ث</option>
+      <option value="40" selected>40 شمعة/ث</option>
+      <option value="0">أقصى سرعة</option>
     </select>
-    <label class="check"><input type="checkbox" id="sim-fresh"> من الصفر</label>
-    <button id="btn-sim" class="btn ghost">▶ محاكاة</button>
+    <button id="btn-train" class="btn ghost" title="يتدربون على أسعار السوق الحقيقية بالرصيد الوهمي اللي حددته">🎓 تدريب</button>
     <button id="btn-stop" class="btn danger">■ إيقاف</button>
     <button id="btn-panel" class="btn ghost only-mobile">☰</button>
   </div>
@@ -55,7 +63,7 @@
       <label class="check"><input type="checkbox" id="f-rejected" checked> الأفكار المرفوضة</label>
       <label class="check"><input type="checkbox" id="f-shadow"> دروس الأفكار المرفوضة</label>
     </div>
-    <div id="feed" class="feed"><div class="empty">شغّل حساب أو محاكاة حتى تشوف الشركة تشتغل.</div></div>
+    <div id="feed" class="feed"><div class="empty">اضغط 🎓 تدريب حتى يتدربون على أسعار السوق الحقيقية بأموال وهمية، أو شغّل حساب من تبويب الحسابات.</div></div>
   </section>
 
   <section class="tab" id="tab-accounts">
@@ -102,7 +110,17 @@
         <li>راح يوصلك <b>رقم الحساب (Login)</b> و<b>كلمة السر</b> و<b>اسم السيرفر</b>. اكتبهن هنا بالضبط مثل ما وصلن.</li>
         <li>نزّل MetaTrader 5 من موقع JustMarkets، وافتحه مرة وحدة على الأقل.</li>
         <li>بـ MT5 شغّل زر <b>Algo Trading</b> حتى يصير أخضر.</li>
-        <li>ارجع هنا واضغط <b>🔌 اختبار</b>. إذا الاتصال نجح، اضغط <b>▶ تشغيل الشركة</b>.</li>
+        <li>ارجع هنا واضغط <b>🔌 اختبار</b>. إذا الاتصال نجح، اضغط <b>▶ تشغيل ديمو</b> أو <b>📄 ورقي</b>.</li>
+      </ol>
+    </details>
+    <details class="card help">
+      <summary>💰 شلون تتداول الشركة بفلوس حقيقية؟</summary>
+      <ol>
+        <li>درّبها أول: <b>🎓 تدريب</b> على تاريخ السوق، وبعدين <b>📄 ورقي</b> أو <b>▶ ديمو</b> على السوق المباشر.</li>
+        <li>ضيف حسابك الحقيقي بنوع <b>حقيقي</b>، واضغط <b>💰 إذن التداول بأموال حقيقية</b> وحدد المبلغ اللي تسمحلها بيه.</li>
+        <li>اضغط <b>💰 دز تداول بأموال حقيقية</b>. الشركة كلها يصير لونها <b style="color:#facc15">ذهبي</b> حتى تعرف إن الصفقات حقيقية.</li>
+        <li>الشركة تحسب حجم كل صفقة من <b>المبلغ اللي عطيتها</b> (مو من كل رصيدك)، وإذا خلص المبلغ توقف.</li>
+        <li>تكدر تسحب الإذن بأي وقت بزر <b>🚫 سحب الإذن</b>.</li>
       </ol>
     </details>
   </section>
@@ -119,6 +137,8 @@
   </section>
 </aside>
 
+<div id="modal" class="modal hidden"><div class="modal-box"><button class="x" id="modal-x" title="سكّر">✕</button><div id="modal-body"></div></div></div>
+<div id="levelup" class="levelup"></div>
 <div id="toast" class="toast"></div>
 <script type="module" src="app.js"></script>
 </body>

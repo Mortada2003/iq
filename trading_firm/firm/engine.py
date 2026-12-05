@@ -1,14 +1,16 @@
 """Runs the firm in a background thread and keeps a live picture of it for the 3D dashboard.
 
-Two ways to run:
-  * MT5        - a real MetaTrader 5 account (JustMarkets demo or real), Windows only
-  * simulation - a fake market replayed quickly, so you can watch the building work anywhere
+Ways to run (the firm uses the same algorithm and the same brain in all of them):
+  * training - replays REAL market history (from your MT5 account, or the files in data/)
+               with a virtual balance you choose. Every bar is learned from only once.
+  * paper    - the LIVE market from MT5, virtual money. Orders never reach the broker.
+  * mt5      - a real MetaTrader 5 account: demo, or real money once you gave permission
+               and an amount for the firm to trade with.
 """
 from __future__ import annotations
 
 import json
 import math
-import shutil
 import threading
 import time
 import traceback
@@ -18,12 +20,14 @@ from pathlib import Path
 import pandas as pd
 
 from .broker_backtest import BacktestBroker
-from .company import Company, graduation, track_summary
-from .data import synthetic
+from .company import Company, exam_records, graduation, track_summary
+from .data import bundled_history, guess_spec, load_csv
 from .indicators import WARMUP_BARS, add_indicators
-from .models import Context, SymbolSpec
+from .knowledge import XP_PER_LEVEL
+from .models import Context
 
-SIM_SYMBOLS = {"EURUSD": (1.10, 11), "GBPUSD": (1.27, 23)}
+MODE_NAMES = {"history": "تدريب على تاريخ السوق الحقيقي", "paper": "تداول ورقي على السوق الحقيقي",
+              "mt5": "حساب MT5"}
 
 
 def clean(x):
@@ -39,6 +43,16 @@ def clean(x):
     return x
 
 
+def money(v, low=10, high=10_000_000) -> float:
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        raise ValueError("اكتب المبلغ بالأرقام") from None
+    if not (low <= v <= high):
+        raise ValueError(f"المبلغ لازم يكون بين {low:g} و {high:,.0f}")
+    return round(v, 2)
+
+
 class Engine:
     def __init__(self, root=".", config="config.json"):
         self.root = Path(root)
@@ -49,28 +63,26 @@ class Engine:
         self.thread = None
         self.stop_evt = threading.Event()
         self.status = "stopped"      # stopped / connecting / running / error
-        self.mode = None             # mt5 / simulation
+        self.mode = None             # history / paper / mt5
+        self.real = False            # True only while trading a real-money account
+        self.budget = None           # {"capital", "profit", "available"} while trading real money
         self.message = "متوقف"
         self.account = None
         self.account_name = ""
         self.positions = []
         self.sleep = self.stop_evt.wait   # tests replace this
-        self.company = self._company("mt5", None)
+        self.company = self._company(None)
 
     # ------------------------------------------------------------------ setup
     def cfg(self) -> dict:
         with open(self.config_path, encoding="utf-8") as f:
             return json.load(f)
 
-    def brain_dir(self, mode: str, cfg: dict) -> Path:
-        return self.root / (cfg["brain_dir"] if mode == "mt5" else "brain_sim")
-
-    def _company(self, mode, broker, fresh=False) -> Company:
+    def _company(self, broker, timeframe=None) -> Company:
         cfg = self.cfg()
-        brain = self.brain_dir(mode, cfg)
-        if fresh:
-            shutil.rmtree(brain, ignore_errors=True)
-        co = Company(cfg, broker, brain, verbose=False)
+        if timeframe:
+            cfg["timeframe"] = timeframe
+        co = Company(cfg, broker, self.root / cfg["brain_dir"], verbose=False)
         co.listeners.append(self._on_event)
         return co
 
@@ -90,25 +102,34 @@ class Engine:
     def busy(self) -> bool:
         return self.thread is not None and self.thread.is_alive()
 
+    def exam(self):
+        return graduation(self.company.cfg, exam_records(self.company.track))
+
     # ------------------------------------------------------------------ control
-    def start_mt5(self, account: dict) -> None:
+    def _launch(self, mode, name, msg, fn, *args):
         if self.busy:
             raise RuntimeError("الشركة شغالة. وقّفها أول.")
         self.stop_evt.clear()
-        self.mode, self.account_name = "mt5", account.get("name", "")
-        self._set("connecting", f"جاري الاتصال بـ MT5 ({account.get('server', '')})...")
-        self.thread = threading.Thread(target=self._guard, args=(self._run_mt5, account), daemon=True)
+        self.mode, self.account_name, self.real, self.budget = mode, name, False, None
+        self._set("connecting", msg)
+        self.thread = threading.Thread(target=self._guard, args=(fn, *args), daemon=True)
         self.thread.start()
 
-    def start_sim(self, speed: float = 3.0, fresh: bool = False) -> None:
-        if self.busy:
-            raise RuntimeError("الشركة شغالة. وقّفها أول.")
-        self.stop_evt.clear()
-        self.mode, self.account_name = "simulation", "محاكاة"
-        self._set("connecting", "تجهيز سوق المحاكاة...")
-        self.thread = threading.Thread(target=self._guard, args=(self._run_sim, max(0.2, float(speed)), fresh),
-                                       daemon=True)
-        self.thread.start()
+    def start_training(self, balance=1000, speed=20.0, account: dict = None) -> None:
+        """Train on real market history with a virtual balance. speed = bars per second (0 = as fast as possible)."""
+        balance = money(balance)
+        speed = max(0.0, float(speed or 0))
+        src = f"تاريخ حسابك {account.get('name', '')}" if account else "بيانات السوق الحقيقية المحفوظة"
+        self._launch("history", "تدريب", f"تجهيز التدريب على {src}...", self._run_history, balance, speed, account)
+
+    def start_paper(self, account: dict, balance=1000) -> None:
+        balance = money(balance)
+        self._launch("paper", account.get("name", ""), f"جاري الاتصال بـ MT5 للسوق المباشر ({account.get('server', '')})...",
+                     self._run_live, account, balance)
+
+    def start_mt5(self, account: dict) -> None:
+        self._launch("mt5", account.get("name", ""), f"جاري الاتصال بـ MT5 ({account.get('server', '')})...",
+                     self._run_live, account, None)
 
     def stop(self) -> None:
         self.stop_evt.set()
@@ -116,7 +137,9 @@ class Engine:
             self.thread.join(timeout=15)
         with self.lock:
             if self.status != "error":
-                self._set("stopped", "متوقف. الصفقات المفتوحة بـ MT5 تبقى محمية بالستوب والهدف.")
+                self._set("stopped", "متوقف. الصفقات الحقيقية المفتوحة بـ MT5 تبقى محمية بالستوب والهدف."
+                          if self.mode == "mt5" else "متوقف.")
+            self.real = False
 
     def _guard(self, fn, *args):
         try:
@@ -125,51 +148,90 @@ class Engine:
             traceback.print_exc()
             with self.lock:
                 self._set("error", f"خطأ: {e}", "error")
+                self.real = False
 
-    # ------------------------------------------------------------------ MT5
-    def _run_mt5(self, account: dict) -> None:
+    # ------------------------------------------------------------------ live (MT5 / paper)
+    def _check_real(self, account: dict, co: Company) -> dict:
+        """Real money only with the owner's permission, within the amount they gave."""
+        if not account.get("real_allowed"):
+            raise RuntimeError("هذا حساب حقيقي وما عطيت الشركة إذن تتداول بيه. من تبويب الحسابات اضغط "
+                               "«💰 إذن التداول بأموال حقيقية» وحدد المبلغ.")
+        capital = float(account.get("capital") or 0)
+        if capital <= 0:
+            raise RuntimeError("حدد المبلغ اللي تتداول بيه الشركة على هذا الحساب.")
+        ok, checks = self.exam()
+        if not ok and not account.get("accept_unready"):
+            raise RuntimeError("الشركة بعدها ما نجحت بامتحان الديمو/الورقي: "
+                               + " | ".join(t for p, t in checks if not p))
+        co.grant = account.get("grant_id", "")
+        return self._budget(co, capital)
+
+    def _budget(self, co, capital):
+        profit = co.grant_profit(co.grant)
+        return {"capital": capital, "profit": round(profit, 2), "available": round(capital + profit, 2)}
+
+    def _run_live(self, account: dict, paper_balance) -> None:
         from .broker_mt5 import MT5Broker  # imported here so the dashboard works without MT5
+        from .broker_paper import PaperBroker
 
         cfg = self.cfg()
-        broker = MT5Broker(cfg)
-        broker.connect(account)
+        live = MT5Broker(cfg)
+        paper = paper_balance is not None
+        broker = PaperBroker(live, paper_balance) if paper else live
+        live.connect(account)
         try:
-            acct = broker.account()
-            mode = "demo" if acct["mode"] in ("demo", "contest") else "real"
+            acct = live.account()
+            actual = "demo" if acct["mode"] in ("demo", "contest") else "real"
             with self.lock:
-                self.company = self._company("mt5", broker)
-                self.account = {**acct, "mode": mode, "name": self.account_name}
-            co = self.company
-            if account.get("kind") == "demo" and mode == "real":
-                raise RuntimeError("انتبه: سجلت هذا الحساب كـ ديمو بس هو حساب حقيقي! وقفت حتى أحمي فلوسك.")
-            if mode == "real":
-                ok, checks = graduation(cfg, co.track.get("demo", []))
-                if not cfg.get("allow_real_money"):
-                    raise RuntimeError("هذا حساب حقيقي و allow_real_money = false بملف config.json. "
-                                       "غيّره بنفسك لـ true إذا متأكد.")
-                if not ok:
-                    raise RuntimeError("الشركة بعدها ما نجحت بامتحان الديمو، فما راح تتداول بفلوس حقيقية. "
-                                       + " | ".join(t for p, t in checks if not p))
-                self.log("!!! وضع الأموال الحقيقية - الشركة نجحت بامتحان الديمو !!!", "warn")
+                self.company = co = self._company(broker)
+                co.drop_virtual_pending()
+            if paper:
+                mode = "paper"
+                co.risk_officer.use_account(f"paper:{time.time()}")
+            else:
+                mode = actual
+                if account.get("kind") == "demo" and actual == "real":
+                    raise RuntimeError("انتبه: سجلت هذا الحساب كـ ديمو بس هو حساب حقيقي! وقفت حتى أحمي فلوسك.")
+                if actual == "real":
+                    with self.lock:
+                        self.budget = self._check_real(account, co)
+                        self.real = True
+                    self.log(f"💰 تداول بأموال حقيقية - المبلغ المسموح {self.budget['available']:.2f} "
+                             f"{acct['currency']}", "warn")
+            if not paper:
+                key = f"{mode}:{acct['login']}" + (f":{co.grant}" if mode == "real" else "")
+                co.risk_officer.use_account(key)
             symbols = cfg["symbols"]
-            specs = {s: broker.spec(s) for s in symbols}
+            specs = {s: live.spec(s) for s in symbols}
+            if paper:
+                broker.specs = dict(specs)
             with self.lock:
-                self._set("running", f"شغالة على {acct['server']} - {', '.join(symbols)} ({cfg['timeframe']})")
+                self.account = {**broker.account(), "name": self.account_name}
+                what = "أموال وهمية على السوق المباشر" if paper else ("أموال حقيقية" if self.real else "حساب ديمو")
+                self._set("running", f"{what} - {acct['server']} - {', '.join(symbols)} ({cfg['timeframe']})")
             started = set()
             while not self.stop_evt.is_set():
                 try:
-                    self._mt5_step(cfg, broker, co, specs, started, mode)
+                    self._live_step(cfg, broker, co, specs, started, mode)
                 except Exception as e:
                     traceback.print_exc()
                     self.log(f"مشكلة مؤقتة: {e}", "warn")
+                if self.real and self.budget["available"] <= 0:
+                    raise RuntimeError("المبلغ اللي خصصته للشركة خلص، فوقفت. تكدر تعطيها مبلغ جديد من الحسابات.")
                 self.sleep(cfg["poll_seconds"])
         finally:
+            if paper:
+                with self.lock:
+                    co.drop_virtual_pending()
+                    co.save()
             broker.shutdown()
 
-    def _mt5_step(self, cfg, broker, co, specs, started, mode):
+    def _live_step(self, cfg, broker, co, specs, started, mode):
         with self.lock:
             for ticket, profit, when in broker.closed_trades(co.open_tickets()):
                 co.on_real_close(ticket, profit, when)
+            if self.real:
+                self.budget = self._budget(co, self.budget["capital"])
         for sym, spec in specs.items():
             df = broker.bars(sym, cfg["timeframe"], cfg["bars_history"])
             if len(df) < WARMUP_BARS + 5:
@@ -191,61 +253,125 @@ class Engine:
                 acct = broker.account()
                 pos = broker.my_positions()
                 bid, ask = broker.quote(sym)
-                ctx = Context(sym, last_t, rows[-1], rows[-2], bid, ask, spec, acct["balance"], acct["equity"],
+                balance, equity = acct["balance"], acct["equity"]
+                if self.real:  # the firm only risks the amount it was given (plus what it made with it)
+                    balance = max(0.0, min(balance, self.budget["available"]))
+                    equity = balance + (acct["equity"] - acct["balance"])
+                ctx = Context(sym, last_t, rows[-1], rows[-2], bid, ask, spec, balance, equity,
                               len(pos), sum(p.symbol == sym for p in pos), mode)
-                co.decide(ctx)
+                if balance > 0:
+                    co.decide(ctx)
         acct = broker.account()
         pos = broker.my_positions()
         with self.lock:
-            self.account = {**acct, "mode": mode, "name": self.account_name}
+            self.account = {**acct, "name": self.account_name}
             self.positions = [{"ticket": p.identifier, "symbol": p.symbol, "side": "BUY" if p.type == 0 else "SELL",
                                "volume": p.volume, "entry": p.price_open, "sl": p.sl, "tp": p.tp,
                                "profit": p.profit} for p in pos]
 
-    # ------------------------------------------------------------------ simulation
-    def _run_sim(self, speed: float, fresh: bool) -> None:
-        cfg = self.cfg()
+    # ------------------------------------------------------------------ training on real history
+    def _history(self, cfg, account):
+        """[(symbol, timeframe, bars dataframe, spec)] of real market history."""
+        if account:
+            from .broker_mt5 import MT5Broker
+            live = MT5Broker(cfg)
+            live.connect(account)
+            try:
+                out = []
+                for s in cfg["symbols"]:
+                    spec = live.spec(s)
+                    df = live.bars(s, cfg["timeframe"], int(cfg.get("training_bars", 30000)))
+                    if len(df) > WARMUP_BARS + 10:
+                        if "spread" in df.columns:
+                            df["spread"] = df["spread"] * spec.point
+                        out.append((s, cfg["timeframe"], df, spec))
+                return out
+            finally:
+                live.shutdown()
+        out = []
         b = cfg["backtest"]
-        spec = SymbolSpec(point=b["point"], tick_size=b["tick_size"], tick_value=b["tick_value"],
-                          volume_min=b["volume_min"], volume_max=b["volume_max"], volume_step=b["volume_step"])
-        broker = BacktestBroker(spec, b["initial_balance"])
+        for sym, tf, path in bundled_history(self.root / "data"):
+            df = load_csv(path)
+            spec = guess_spec(sym, float(df["close"].iloc[-1]), b)
+            if "spread" in df.columns:
+                df["spread"] = df["spread"] * spec.point
+            out.append((sym, tf, df, spec))
+        return out
+
+    def _run_history(self, balance: float, speed: float, account) -> None:
+        cfg = self.cfg()
+        sets = self._history(cfg, account)
+        if not sets:
+            raise RuntimeError("ما لكيت بيانات سوق حقيقية للتدريب (مجلد data فارغ وما اخترت حساب MT5).")
+        minutes = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
+        tf = min((s[1] for s in sets), key=minutes.get)
+        broker = BacktestBroker(sets[0][3], balance)
+        broker.next_ticket = 800_000_001
+        b = cfg["backtest"]
+        rows, specs = {}, {}
+        for sym, _, df, spec in sets:
+            rows[sym] = add_indicators(df).to_dict("records")
+            specs[sym] = spec
+        broker.specs = specs
         with self.lock:
-            self.company = self._company("simulation", broker, fresh=fresh)
-        co = self.company
-        data = {}
-        for sym, (price, seed) in SIM_SYMBOLS.items():
-            seed += int(time.time()) % 1000
-            data[sym] = add_indicators(synthetic(n=12000, seed=seed, start_price=price)).to_dict("records")
-        n = min(len(r) for r in data.values())
+            self.company = co = self._company(broker, tf)
+            co.drop_virtual_pending()
+            co.risk_officer.use_account(f"history:{time.time()}")
+        timeline = sorted((r["time"], sym, i) for sym, rs in rows.items() for i, r in enumerate(rs) if i >= WARMUP_BARS)
+        first, last = timeline[0][0], timeline[-1][0]
+        fresh_total = sum(1 for t, sym, _ in timeline if not co.is_seen(sym, t))
+        span = f"{first:%Y-%m-%d} → {last:%Y-%m-%d}"
+        syms = ", ".join(rows)
+        if fresh_total == 0:
+            with self.lock:
+                self._set("stopped", f"الشركة تعلمت من كل هالبيانات قبل ({syms} {span}). حتى تكسب خبرة جديدة "
+                                     "شغّل التداول الورقي على السوق المباشر، أو اختار حساب MT5 للتدريب على تاريخه، "
+                                     "أو حط ملفات بيانات جديدة بمجلد data.", "warn")
+            return
         with self.lock:
-            self._set("running", f"محاكاة: {', '.join(SIM_SYMBOLS)} - {speed:g} شمعة بالثانية")
-        for i in range(WARMUP_BARS, n):
+            self._set("running", f"تدريب على السوق الحقيقي: {syms} ({tf}) {span} - {fresh_total} شمعة جديدة "
+                                 f"- رصيد وهمي {balance:,.0f}")
+        done = 0
+        for t, sym, i in timeline:
             if self.stop_evt.is_set():
                 break
+            row = rows[sym][i]
+            spread = row.get("spread") or b["spread_points"] * specs[sym].point
+            new = not co.is_seen(sym, t)
             with self.lock:
-                for sym, rows in data.items():
-                    row = rows[i]
-                    shifted = row
-                    spread = b["spread_points"] * spec.point
-                    for ticket, profit, when in broker.set_bar(shifted, spread, sym):
-                        co.on_real_close(ticket, profit, when)
-                    co.update_shadows(sym, shifted)
+                for ticket, profit, when in broker.set_bar(row, spread, sym):
+                    co.on_real_close(ticket, profit, when)
+                co.update_shadows(sym, row)
+                if new:
                     bid, ask = broker.quote(sym)
-                    ctx = Context(sym, shifted["time"], shifted, rows[i - 1], bid, ask, spec, broker.balance,
-                                  broker.equity, broker.count(), broker.count(sym), "simulation")
+                    ctx = Context(sym, t, row, rows[sym][i - 1], bid, ask, specs[sym], broker.balance,
+                                  broker.equity, broker.count(), broker.count(sym), "history")
                     co.decide(ctx)
-                self.account = {"login": "SIM", "server": "Simulation", "currency": "USD", "mode": "simulation",
-                                "balance": broker.balance, "equity": broker.equity, "leverage": 500,
-                                "name": "محاكاة", "bar_time": str(shifted["time"])}
+                self.account = {"login": "TRAIN", "server": "تاريخ السوق الحقيقي", "currency": "USD",
+                                "mode": "history", "balance": broker.balance, "equity": broker.equity,
+                                "leverage": 0, "name": "تدريب", "bar_time": str(t),
+                                "progress": round(done / fresh_total, 4)}
                 self.positions = broker.position_list()
-            self.sleep(1.0 / speed)
+            if new:
+                done += 1
+                if speed > 0:
+                    self.sleep(1.0 / speed)
+                elif done % 50 == 0:
+                    self.sleep(0)
         else:
             with self.lock:
-                self._set("stopped", "خلصت بيانات المحاكاة.")
+                co.drop_virtual_pending()
+                co.save()
+                self._set("stopped", f"خلص التدريب: تعلموا من كل البيانات الحقيقية المتوفرة ({syms} {span}). "
+                                     "الخبرة الجديدة تجي من التداول الورقي على السوق المباشر أو من بيانات أكثر.")
+            return
+        with self.lock:
+            co.drop_virtual_pending()
+            co.save()
 
     def test_account(self, account: dict) -> dict:
         """Connect to MT5 with these details, read the account, disconnect."""
-        if self.busy and self.mode == "mt5":
+        if self.busy and self.mode in ("mt5", "paper"):
             raise RuntimeError("وقّف الشركة أول، بعدين اختبر حساب ثاني.")
         from .broker_mt5 import MT5Broker
         broker = MT5Broker(self.cfg())
@@ -265,7 +391,17 @@ class Engine:
                       "missing_symbols": missing})
 
     # ------------------------------------------------------------------ view
+    def knowledge(self, agent="", kind="", before=0, limit=200) -> dict:
+        with self.lock:
+            book = self.company.book
+            items = [it for it in reversed(book.items)
+                     if (not agent or it["agent"] == agent) and (not kind or it["kind"] == kind)
+                     and (not before or it["n"] < before)]
+            return clean({"level": book.level, "xp": book.xp, "counts": book.counts,
+                          "items": items[:max(1, min(int(limit), 1000))], "more": len(items) > limit})
+
     def snapshot(self, since: int = 0) -> dict:
+        from .report import blocked_hours
         with self.lock:
             co = self.company
             cfg = co.cfg
@@ -282,22 +418,28 @@ class Engine:
                     d.update(size=ld.state["mult"], pause_until=ld.state.get("pause_until", ""),
                              losing_streak=ld.state.get("consec_losses", 0))
                 elif ld.name == "SessionManager":
-                    need = cfg["leadership"]["session_min_samples"]
-                    d["blocked_hours"] = {s: sorted(int(h) for h, (n_, t) in hrs.items() if n_ >= need and t / n_ < 0)
-                                          for s, hrs in ld.state.get("hours", {}).items()}
+                    d["blocked_hours"] = blocked_hours(ld)
                 elif ld.name == "ExperienceDirector":
                     d["memory"] = {s: len(v) for s, v in ld.state.get("mem", {}).items()}
                     d["memory_needed"] = cfg["leadership"]["experience_min_memory"]
+                elif ld.name == "MistakeKeeper":
+                    d["rules"] = sorted(ld.rules, key=lambda r: r["sum_r"])[:30]
+                    d["rules_total"] = len(ld.rules)
+                    d["setups_known"] = len(ld.state.get("sig", {}))
                 floors["leadership"].append(d)
-            ok, checks = graduation(cfg, co.track.get("demo", []))
+            ok, checks = self.exam()
+            book = co.book
             return clean({
                 "engine": {"status": self.status, "mode": self.mode, "message": self.message,
+                           "mode_name": MODE_NAMES.get(self.mode, ""), "real": self.real, "budget": self.budget,
                            "timeframe": cfg["timeframe"], "symbols": cfg["symbols"],
-                           "allow_real_money": cfg.get("allow_real_money", False)},
+                           "history_files": [f"{s} {tf}" for s, tf, _ in bundled_history(self.root / "data")]},
                 "account": self.account,
                 "positions": self.positions,
                 "ceo": co.ceo_stats,
                 "floors": floors,
+                "knowledge": {"level": book.level, "xp": book.xp, "in_level": book.xp % XP_PER_LEVEL,
+                              "per_level": XP_PER_LEVEL, "counts": book.counts, "recent": book.items[-30:][::-1]},
                 "track": {m: track_summary(r) for m, r in co.track.items()},
                 "graduation": {"ok": ok, "checks": [{"ok": p, "text": t} for p, t in checks],
                                "need": cfg["graduation"]},

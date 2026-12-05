@@ -7,7 +7,7 @@ const AR = {
   TrendGuard: 'حارس الترند', VolatilityGuard: 'حارس التذبذب', ChaseGuard: 'حارس المطاردة',
   CostGuard: 'حارس التكلفة', ExhaustionGuard: 'حارس التشبع',
   RiskOfficer: 'مدير المخاطر', SessionManager: 'مدير الأوقات', ExperienceDirector: 'مدير الخبرة',
-  CEO: 'المدير التنفيذي',
+  MistakeKeeper: 'حافظ الأخطاء', CEO: 'المدير التنفيذي',
 };
 const DESC = {
   TrendMaker: 'يتبع اتجاه السوق: إذا المتوسط السريع (EMA20) فوق البطيء (EMA50) يقترح شراء، والعكس بيع.',
@@ -23,7 +23,12 @@ const DESC = {
   RiskOfficer: 'قوانين الفلوس: حد الخسارة اليومي، والتراجع الأقصى، وعدد الصفقات المفتوحة، واستراحة بعد خسائر متتالية. يصغّر اللوت بعد الخسارة ويكبّره ويا الربح.',
   SessionManager: 'يتعلم أي ساعات باليوم تربح وأي ساعات تخسر، ويسكر الساعات الخسرانة.',
   ExperienceDirector: 'يتذكر كل صفقة صارت. إذا الفكرة الجديدة تشبه صفقات خسرت قبل، يرفضها.',
+  MistakeKeeper: 'يكتب كل غلطة تكررت كقاعدة مكتوبة («ممنوع: ...») ويرفض أي صفقة تكرر نفس الغلطة. يشيل القاعدة بس إذا الأدلة الجديدة بيّنت إنها مو غلطة.',
   CEO: 'يوقّع ويفتح الصفقة بس إذا كل اللي تحته وافقوا. يحسب حجم اللوت حتى ما تخسر أكثر من نسبة المخاطرة.',
+};
+const KIND = {
+  trade: '📘 صفقة', trust: '⭐ ثقة', limit: '📏 حد', rule: '🚫 قاعدة', avoided: '🛡️ غلطة منعناها',
+  hour: '🕐 ساعة', memory: '🧠 ذاكرة',
 };
 const FLOOR_OF = {};
 FLOORS.forEach((f) => f.agents.forEach((a) => { FLOOR_OF[a] = f.key; }));
@@ -46,7 +51,8 @@ try {
   building = new Building($('#scene'), { onSelect: selectAgent, nameOf });
 } catch (e) {
   const noop = () => {};
-  building = { setLabel: noop, select: noop, scan: noop, lesson: noop, decision: (p, cb) => { cb('start', p); cb('end', p); } };
+  building = { setLabel: noop, select: noop, scan: noop, lesson: noop, setTheme: noop, xp: noop, levelUp: noop,
+    decision: (p, cb) => { cb('start', p); cb('end', p); } };
   $('#scene').innerHTML = '<div class="no3d">جهازك أو المتصفح ما يدعم الرسم 3D، بس الشركة شغالة وكل شي يبين بالقوائم.</div>';
 }
 
@@ -60,6 +66,7 @@ async function detectMode() {
   } catch { /* no server here */ }
   const { LocalEngine } = await import('./local-engine.js');
   local = new LocalEngine();
+  await local.ready;
   document.body.classList.add('local');
 }
 
@@ -89,10 +96,13 @@ async function poll() {
     const evs = s.events;
     state = s;
     renderTop();
+    renderLevel();
     renderFloors();
     renderProgress();
     updateLabels();
-    for (const e of evs) handleEvent(e, firstLoad);
+    const quiet = firstLoad || evs.length > 80; // fast training: skip the animations, keep the record
+    let shown = 0;
+    for (const e of evs) handleEvent(e, quiet || (e.kind === 'knowledge' && ++shown > 6));
     seq = s.seq;
     firstLoad = false;
   } catch (e) {
@@ -103,7 +113,7 @@ async function poll() {
 
 // ------------------------------------------------------------ top bar
 const STATUS_AR = { stopped: 'متوقف', connecting: 'جاري الاتصال', running: 'شغالة', error: 'خطأ' };
-const MODE_AR = { demo: 'ديمو', real: 'حقيقي', simulation: 'محاكاة' };
+const MODE_AR = { demo: 'ديمو', real: 'حقيقي', paper: 'ورقي', history: 'تدريب', simulation: 'محاكاة', backtest: 'اختبار' };
 
 function setStatus(st, msg) {
   $('#status-pill').className = `pill ${st}`;
@@ -126,8 +136,89 @@ function renderTop() {
   $('#acc-equity').textContent = a.equity !== undefined ? fmt(a.equity) + cur : '—';
   $('#acc-open').textContent = (positions || []).length;
   const busy = engine.status === 'running' || engine.status === 'connecting';
-  $('#btn-sim').disabled = busy;
+  $('#btn-train').disabled = busy;
   $('#btn-stop').disabled = !busy;
+  // real money: the whole company turns gold so you always know
+  const real = !!engine.real;
+  document.body.classList.toggle('real-mode', real);
+  building.setTheme(real);
+  const b = engine.budget;
+  $('#real-badge').textContent = b ? `💰 تداول حقيقي · المبلغ ${fmt(b.available)} (${b.profit >= 0 ? '+' : ''}${fmt(b.profit)})` : '💰 تداول حقيقي';
+  if (a.progress !== undefined && engine.status === 'running') {
+    $('#acc-mode').textContent = `تدريب ${Math.round(a.progress * 100)}%`;
+  }
+}
+
+// ------------------------------------------------------------ level / knowledge book
+function renderLevel() {
+  const k = state.knowledge;
+  if (!k) return;
+  $('#lv-num').textContent = k.level;
+  $('#xp-fill').style.width = `${(k.in_level / k.per_level) * 100}%`;
+  $('#xp-text').textContent = `${k.in_level}/${k.per_level} XP`;
+  $('#level').title = `مجموع الخبرة ${k.xp} XP = ${k.xp} معلومة حقيقية تعلموها. اضغط حتى تشوفها.`;
+}
+
+const book = { agent: '', kind: '', items: [], more: false };
+async function openBook(agent = book.agent, kind = book.kind, append = false) {
+  Object.assign(book, { agent, kind });
+  const before = append && book.items.length ? book.items[book.items.length - 1].n : 0;
+  const q = `knowledge?limit=150&agent=${encodeURIComponent(agent)}&kind=${encodeURIComponent(kind)}${before ? `&before=${before}` : ''}`;
+  let r;
+  try { r = await api('GET', q); } catch (e) { toast(e.message, true); return; }
+  book.items = append ? [...book.items, ...r.items] : r.items;
+  book.more = r.more;
+  const total = Object.values(r.counts).reduce((x, y) => x + y, 0);
+  const agents = [...new Set(FLOORS.flatMap((f) => f.agents))];
+  const html = `<h2>🎖️ مستوى ${r.level} <small dir="ltr">${r.xp} XP</small></h2>
+    <div class="xpbar big"><i style="width:${r.xp % 100}%"></i></div>
+    <p class="hint">كل معلومة هنا = <b>1 XP</b>، وكل <b>100 XP</b> مستوى جديد. المعلومة تنكتب بس لما مخ الشركة <b>يتغير فعلاً</b>
+      بطريقة تأثر على قراراتها الجاية (قاعدة جديدة، حد تحرك، ثقة تغيرت، ساعة انسكرت أو انفتحت، غلطة منعوها، أو صفقة انقفلت وانحفظت).
+      تكرار نفس البيانات ما يعطي خبرة.</p>
+    <div class="kinds">
+      <button class="chip ${kind ? '' : 'on'}" data-kind="">الكل ${total}</button>
+      ${Object.entries(KIND).map(([k, t]) => `<button class="chip ${kind === k ? 'on' : ''}" data-kind="${k}">${t} ${r.counts[k] || 0}</button>`).join('')}
+    </div>
+    <select id="book-agent"><option value="">كل الأعضاء</option>${agents.map((a) => `<option value="${a}" ${a === agent ? 'selected' : ''}>${nameOf(a)}</option>`).join('')}</select>
+    <div class="book">${book.items.map((it) => `<div class="entry ${it.kind}">
+        <div class="meta"><b>#${it.n}</b> · مستوى ${it.level} · ${KIND[it.kind] || it.kind} · ${esc(nameOf(it.agent))} · ${esc(it.symbol)}
+          <span class="src">${esc(it.source)}</span> <span dir="ltr">${esc(String(it.time).slice(0, 16))}</span></div>
+        <div class="txt">${esc(it.text)}</div></div>`).join('') || '<div class="empty">بعد ما تعلموا شي هنا. درّبهم وراح تنكتب كل معلومة يتعلمونها.</div>'}
+    </div>
+    ${book.more ? '<button class="btn ghost" id="book-more">عرض أكثر ⬇</button>' : ''}`;
+  openModal(html, 'wide');
+  const body = $('#modal-body');
+  body.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => openBook(book.agent, b.dataset.kind)));
+  body.querySelector('#book-agent').addEventListener('change', (e) => openBook(e.target.value, book.kind));
+  body.querySelector('#book-more')?.addEventListener('click', () => openBook(book.agent, book.kind, true));
+}
+$('#level').addEventListener('click', () => openBook('', ''));
+
+// ------------------------------------------------------------ modal (works on the phone app too, no confirm())
+function openModal(html, cls = '') {
+  $('#modal-body').innerHTML = html;
+  $('#modal').className = `modal ${cls}`;
+}
+function closeModal() { $('#modal').className = 'modal hidden'; }
+$('#modal-x').addEventListener('click', closeModal);
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
+
+function ask(html, okText = 'نعم', danger = false) {
+  return new Promise((resolve) => {
+    openModal(`${html}<div class="row modal-btns"><button class="btn ${danger ? 'danger' : 'primary'}" id="ask-ok">${okText}</button>
+      <button class="btn ghost" id="ask-no">إلغاء</button></div>`);
+    $('#ask-ok').addEventListener('click', () => { closeModal(); resolve(true); });
+    $('#ask-no').addEventListener('click', () => { closeModal(); resolve(false); });
+  });
+}
+
+function celebrate(level) {
+  const el = $('#levelup');
+  el.innerHTML = `<div>🎉</div><b>مستوى ${level}</b><small>الشركة صارت أقوى: 100 معلومة حقيقية جديدة</small>`;
+  el.className = 'levelup show';
+  clearTimeout(celebrate.t);
+  celebrate.t = setTimeout(() => { el.className = 'levelup'; }, 3200);
+  building.levelUp();
 }
 
 // ------------------------------------------------------------ events -> feed + 3D
@@ -153,6 +244,16 @@ function handleEvent(e, quiet) {
     return;
   }
   if (e.kind === 'scan') { if (!quiet) building.scan(d.votes); return; }
+  if (e.kind === 'knowledge') {
+    feedItem(`knowledge ${d.kind}`, d.time, `🧠 <b>+1 XP</b> · ${KIND[d.kind] || ''} · ${esc(nameOf(d.agent))}`, esc(d.text));
+    if (!quiet) building.xp(d.agent);
+    return;
+  }
+  if (e.kind === 'levelup') {
+    feedItem('levelup', '', `🎉 <b>وصلوا مستوى ${d.level}</b> (${d.xp} XP)`);
+    if (!firstLoad) celebrate(d.level);
+    return;
+  }
   if (e.kind === 'decision') {
     const blockers = [...d.reviews, ...d.leaders].filter((o) => !o.approve);
     const makers = d.votes.filter((v) => v.direction === d.direction).map((v) => nameOf(v.agent)).join('، ');
@@ -220,6 +321,7 @@ function metricText(a) {
   if (a.size !== undefined) return `size ×${fmt(a.size)}`;
   if (a.memory) return `🧠 ${Object.values(a.memory).reduce((x, y) => x + y, 0)}`;
   if (a.blocked_hours) return `⛔ ${Object.values(a.blocked_hours).reduce((x, y) => x + y.length, 0)}h`;
+  if (a.rules_total !== undefined) return `🚫 ${a.rules_total}`;
   return '';
 }
 
@@ -267,14 +369,31 @@ function renderAgentCard() {
     rows.push(['يبدي يحكم بعد', `${a.memory_needed} صفقة`]);
   }
   if (a.ceo) rows.push(['أفكار وصلت لمكتبه', a.ceo.proposals], ['وقّع عليها', a.ceo.approved], ['رفضها الفريق', a.ceo.rejected]);
+  if (a.rules_total !== undefined) rows.push(['قواعد مكتوبة («ممنوع»)', a.rules_total], ['أنواع صفقات يعرفها', a.setups_known]);
+  const rules = (a.rules || []).map((r) => `<li>🚫 ${esc(r.text)} <small>(${r.losses} خسارة من ${r.n}، منعها ${r.avoided} مرة)</small></li>`).join('');
   card.innerHTML = `<div class="big">🤖 ${nameOf(selected)} <small style="color:var(--muted)">${selected}</small></div>
     <div class="hint">${DESC[selected] || ''}</div>
-    <div class="kv">${rows.map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>`;
+    <div class="kv">${rows.map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>
+    ${rules ? `<h4>القواعد اللي كتبها</h4><ul class="rules">${rules}</ul>` : ''}
+    <h4>آخر شي تعلّمه <button class="btn small ghost" id="agent-book">📖 كل اللي تعلّمه</button></h4>
+    <div class="learned" id="agent-learned">${learnedCache[selected] ?? '⏳'}</div>`;
+  card.querySelector('#agent-book').addEventListener('click', () => openBook(selected, ''));
   card.classList.remove('hidden');
+}
+
+const learnedCache = {};
+async function loadLearned(name) {
+  try {
+    const r = await api('GET', `knowledge?limit=4&agent=${name}`);
+    learnedCache[name] = r.items.map((it) => `<div class="entry"><div class="meta">#${it.n} · ${KIND[it.kind] || ''} · ${esc(it.source)}</div>
+      <div class="txt">${esc(it.text)}</div></div>`).join('') || '<div class="empty">بعده ما تعلّم شي يغيّر قراراته.</div>';
+  } catch { learnedCache[name] = ''; }
+  if (selected === name) { const el = $('#agent-learned'); if (el) el.innerHTML = learnedCache[name]; }
 }
 
 function selectAgent(name) {
   selected = name;
+  loadLearned(name);
   building.select(name);
   showTab('floors');
   floorsKey = '';
@@ -284,13 +403,13 @@ function selectAgent(name) {
 // ------------------------------------------------------------ progress tab
 function renderProgress() {
   const g = state.graduation;
-  const demo = state.track.demo || { trades: 0 };
-  const p = Math.min(1, demo.trades / g.need.min_trades);
+  const fwd = (state.track.demo?.trades || 0) + (state.track.paper?.trades || 0);
+  const p = Math.min(1, fwd / g.need.min_trades);
   $('#grad').innerHTML = `<h3>🎓 امتحان التخرج للأموال الحقيقية: ${g.ok ? '<span class="good">نجح ✅</span>' : '<span class="warn">بعد ما نجح</span>'}</h3>
     <div class="progress"><div style="width:${Math.round(p * 100)}%"></div></div>
     <div class="checks">${g.checks.map((c) => `<div>${c.ok ? '✅' : '⬜'} <span dir="ltr">${esc(c.text)}</span></div>`).join('')}</div>
-    <p class="hint">صفقات <b>الديمو</b> بس تنحسب بالامتحان. حتى لو نجح، لازم أنت بنفسك تحط <code>"allow_real_money": true</code> بملف config.json.
-    ${state.engine.allow_real_money ? '<br><span class="warn">⚠️ allow_real_money مفعّل حالياً.</span>' : ''}</p>`;
+    <p class="hint">تنحسب بالامتحان صفقات <b>الديمو</b> و<b>الورقي</b> (السوق المباشر بأموال وهمية). التدريب على تاريخ السوق يقوّي الذاكرة
+    ويرفع المستوى بس ما ينحسب بالامتحان. وحتى لو نجح، الشركة ما تلمس فلوس حقيقية إلا لما <b>أنت</b> تعطيها إذن ومبلغ من تبويب الحسابات.</p>`;
   const tr = Object.entries(state.track);
   $('#track').innerHTML = tr.length ? `<table><tr><th>الحساب</th><th>صفقات</th><th>فوز</th><th>PF</th><th>صافي</th><th>تراجع</th></tr>
     ${tr.map(([m, s]) => `<tr><td>${MODE_AR[m] || m}</td><td class="num">${s.trades}</td><td class="num">${pct(s.win_rate)}</td>
@@ -312,15 +431,24 @@ async function loadAccounts() {
     return;
   }
   box.innerHTML = accounts.map((a) => `
-    <div class="card acc" data-id="${a.id}">
+    <div class="card acc ${a.real_allowed ? 'allowed' : ''}" data-id="${a.id}">
       <div class="top"><b>${esc(a.name)}</b><span class="badge ${a.kind}">${MODE_AR[a.kind]}</span></div>
       <div class="sub">${esc(a.broker)} · #${esc(a.login)} @ ${esc(a.server)}${a.has_password ? '' : ' · (بدون كلمة سر)'}</div>
       <div class="btns">
         <button class="btn small" data-act="test">🔌 اختبار</button>
-        <button class="btn small ok" data-act="start">▶ تشغيل الشركة</button>
+        ${a.kind === 'demo' ? '<button class="btn small ok" data-act="start">▶ تشغيل ديمو</button>' : ''}
+        <button class="btn small" data-act="paper" title="السوق المباشر من حسابك، بس الصفقات وهمية وما توصل للوسيط">📄 ورقي</button>
+        <button class="btn small" data-act="history" title="يتدربون على تاريخ أسعار هذا الحساب بالرصيد الوهمي">🎓 تدريب على تاريخه</button>
         <button class="btn small ghost" data-act="edit">✏️ تعديل</button>
         <button class="btn small ghost" data-act="del">🗑 حذف</button>
       </div>
+      ${a.kind === 'real' ? (a.real_allowed ? `
+        <div class="perm on">✅ مسموح للشركة تتداول بـ <b dir="ltr">${fmt(a.capital)}</b> من ${esc(a.granted_at)}
+          ${a.accept_unready ? '<br><span class="warn">⚠️ عطيت الإذن قبل ما تنجح بالامتحان.</span>' : ''}</div>
+        <div class="btns"><button class="btn small gold" data-act="real-start">💰 دز تداول بأموال حقيقية</button>
+          <button class="btn small danger" data-act="revoke">🚫 سحب الإذن</button></div>`
+        : `<div class="perm">🔒 الشركة ما تكدر تتداول بفلوس هذا الحساب إلا من تعطيها إذن.</div>
+        <div class="btns"><button class="btn small gold" data-act="grant">💰 إذن التداول بأموال حقيقية</button></div>`) : ''}
       <div class="result"></div>
     </div>`).join('');
   box.querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', () => accountAction(b, accounts)));
@@ -341,10 +469,33 @@ async function accountAction(btn, accounts) {
         ${r.kind_matches ? '' : `<div class="bad">⚠️ سجلته كـ ${MODE_AR[acc.kind]} بس هو حساب ${MODE_AR[r.mode]}! صحح النوع.</div>`}
         ${r.missing_symbols.length ? `<div class="warn">⚠️ هاي الرموز ما موجودة بهذا الحساب: <span dir="ltr">${esc(r.missing_symbols.join(', '))}</span>. غيّر "symbols" بملف config.json لنفس الأسماء اللي بـ Market Watch.</div>` : ''}`;
     } else if (act === 'start') {
-      if (acc.kind === 'real' && !confirm('⚠️ هذا حساب حقيقي بفلوس حقيقية.\nالشركة راح تتأكد إنها نجحت بامتحان الديمو قبل ما تتداول.\nمتأكد تريد تكمل؟')) return;
       await api('POST', `accounts/${id}/start`);
       toast(`جاري تشغيل الشركة على ${acc.name}...`);
       showTab('live');
+    } else if (act === 'paper') {
+      const bal = trainBalance();
+      if (!(await ask(`<h3>📄 تداول ورقي على ${esc(acc.name)}</h3><p>الشركة تاخذ الأسعار <b>المباشرة</b> من حسابك بـ MT5 وتتداول بنفس الخوارزمية بالضبط،
+        بس برصيد <b>وهمي ${fmt(bal)}</b> (تغيّره من «رصيد التدريب» فوق). ولا صفقة توصل للوسيط.</p>`, '📄 ابدأ'))) return;
+      await api('POST', `accounts/${id}/paper`, { balance: bal });
+      toast('📄 بدا التداول الورقي على السوق المباشر');
+      showTab('live');
+    } else if (act === 'history') {
+      await api('POST', 'training/start', { account: id, balance: trainBalance(), speed: Number($('#train-speed').value) });
+      toast(`🎓 تدريب على تاريخ أسعار ${acc.name} برصيد وهمي ${fmt(trainBalance())}`);
+      showTab('live');
+    } else if (act === 'grant') {
+      await grantReal(acc);
+    } else if (act === 'real-start') {
+      if (!(await ask(`<h3>💰 تداول بأموال حقيقية</h3><p>الشركة راح تفتح صفقات <b>حقيقية</b> على ${esc(acc.name)}
+        بحدود المبلغ اللي عطيتها: <b dir="ltr">${fmt(acc.capital)}</b> (+ أرباحها أو − خسائرها منه).</p>
+        <p>كل الشركة راح يصير لونها <b style="color:#facc15">ذهبي</b> طول ما هي تتداول بفلوس حقيقية.</p>`, '💰 ابدأ التداول الحقيقي', true))) return;
+      await api('POST', `accounts/${id}/start`);
+      toast('💰 جاري التشغيل بأموال حقيقية...');
+      showTab('live');
+    } else if (act === 'revoke') {
+      await api('DELETE', `accounts/${id}/real`);
+      toast('🚫 انسحب الإذن. الشركة ما تكدر تتداول بفلوس هذا الحساب.');
+      loadAccounts();
     } else if (act === 'edit') {
       const f = $('#acc-form');
       ['id', 'name', 'broker', 'kind', 'login', 'server', 'path'].forEach((k) => { f.elements[k].value = acc[k] || ''; });
@@ -353,13 +504,41 @@ async function accountAction(btn, accounts) {
       $('#form-title').textContent = `✏️ تعديل ${acc.name}`;
       f.scrollIntoView({ behavior: 'smooth' });
     } else if (act === 'del') {
-      if (!confirm(`تحذف الحساب "${acc.name}" من هذا الجهاز؟`)) return;
+      if (!(await ask(`<p>تحذف الحساب «${esc(acc.name)}» من هذا الجهاز؟</p>`, '🗑 حذف', true))) return;
       await api('DELETE', `accounts/${id}`);
       loadAccounts();
     }
   } catch (e) {
     out.innerHTML = `<div class="bad">❌ ${esc(e.message)}</div>`;
   }
+}
+
+function trainBalance() {
+  const v = Number($('#train-balance').value);
+  return Number.isFinite(v) && v >= 10 ? v : 1000;
+}
+
+async function grantReal(acc) {
+  const g = state?.graduation || { ok: false, checks: [] };
+  openModal(`<h3>💰 إذن التداول بأموال حقيقية</h3>
+    <p>حساب: <b>${esc(acc.name)}</b> <span dir="ltr">#${esc(acc.login)} @ ${esc(acc.server)}</span></p>
+    <label>المبلغ اللي تسمح للشركة تتداول بيه (بعملة الحساب)
+      <input id="cap" type="number" min="10" step="10" value="${acc.capital || 100}" dir="ltr"></label>
+    <p class="hint">الشركة تحسب حجم كل صفقة من هذا المبلغ (مو من كل رصيدك): تخاطر بـ 1% منه بكل صفقة، وإذا خلص توقف.</p>
+    <div class="checks"><b>امتحان التخرج: ${g.ok ? '<span class="good">نجح ✅</span>' : '<span class="warn">بعد ما نجح</span>'}</b>
+      ${g.checks.map((c) => `<div>${c.ok ? '✅' : '⬜'} <span dir="ltr">${esc(c.text)}</span></div>`).join('')}</div>
+    ${g.ok ? '' : `<label class="check risk"><input type="checkbox" id="accept"> أفهم إن الشركة بعدها ما نجحت بالامتحان، وممكن أخسر هذا المبلغ كله.</label>`}
+    <div class="row modal-btns"><button class="btn gold" id="grant-ok">💰 أعطي الإذن</button><button class="btn ghost" id="grant-no">إلغاء</button></div>
+    <div class="form-error" id="grant-err"></div>`);
+  $('#grant-no').addEventListener('click', closeModal);
+  $('#grant-ok').addEventListener('click', async () => {
+    try {
+      await api('POST', `accounts/${acc.id}/real`, { capital: Number($('#cap').value), accept_unready: !!$('#accept')?.checked });
+      closeModal();
+      toast('✅ انعطى الإذن. اضغط «💰 دز تداول بأموال حقيقية» حتى تبدي.');
+      loadAccounts();
+    } catch (e) { $('#grant-err').textContent = e.message; }
+  });
 }
 
 function resetForm() {
@@ -395,12 +574,14 @@ function showTab(name) {
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 $('#btn-panel').addEventListener('click', () => document.body.classList.toggle('sheet-open'));
 
-$('#btn-sim').addEventListener('click', async () => {
+$('#btn-train').addEventListener('click', async () => {
   try {
-    await api('POST', 'simulation/start', { speed: Number($('#sim-speed').value), fresh: $('#sim-fresh').checked });
-    toast('▶ بدت المحاكاة: سوق وهمي، والمخ منفصل عن مخ حسابك');
+    await api('POST', 'training/start', { balance: trainBalance(), speed: Number($('#train-speed').value) });
+    toast(`🎓 بدا التدريب على أسعار السوق الحقيقية برصيد وهمي ${fmt(trainBalance())}`);
   } catch (e) { toast(e.message, true); }
 });
+$('#train-balance').addEventListener('change', () => localStorage.setItem('train-balance', String(trainBalance())));
+if (localStorage.getItem('train-balance')) $('#train-balance').value = localStorage.getItem('train-balance');
 $('#btn-stop').addEventListener('click', async () => {
   try { await api('POST', 'stop'); toast('⏹ جاري الإيقاف...'); } catch (e) { toast(e.message, true); }
 });
@@ -409,12 +590,14 @@ function localAccountsTab() {
   $('#acc-form').classList.add('hidden');
   $('#acc-list').innerHTML = `<div class="card">
     <h3>📱 هذا تطبيق الموبايل</h3>
-    <p class="hint">بالموبايل الشركة تشتغل على <b>سوق محاكاة</b> وتتعلم، واللي تتعلمه ينحفظ بهذا الجهاز.</p>
-    <p class="hint">ربط حساب <b>JustMarkets / MT5</b> والتداول بالديمو أو الحقيقي يصير من <b>برنامج الكمبيوتر</b>،
-    لأن MetaTrader 5 يسمح للروبوتات تتداول بس من ويندوز:</p>
+    <p class="hint">بالموبايل الشركة تتدرب على <b>أسعار السوق الحقيقية</b> (EURUSD كل ساعة، 2017-2018) بنفس خوارزمية التداول الحقيقي،
+    بالرصيد الوهمي اللي تحدده فوق. كل شمعة يتعلمون منها مرة وحدة بس، فالخبرة والمستوى حقيقيين.</p>
+    <p class="hint">مخ الشركة ينحفظ: <b>${esc(state?.engine?.brain_where || 'هذا الجهاز')}</b>.</p>
+    <p class="hint">ربط حسابات <b>JustMarkets / MT5</b>، والتداول الورقي والديمو على السوق المباشر، والتداول <b>بأموال حقيقية</b> بإذنك،
+    كلها تصير من <b>برنامج الكمبيوتر</b> لأن MetaTrader 5 يسمح للروبوتات تتداول بس من ويندوز:</p>
     <ol class="hint">
       <li>نزّل البرنامج على الكمبيوتر وشغّل <code>START.bat</code>.</li>
-      <li>من تبويب الحسابات هناك ضيف حسابك، واختبره، وشغّل الشركة.</li>
+      <li>من تبويب الحسابات هناك ضيف حسابك، واختبره، ودرّب الشركة، وبعدين أعطها إذن ومبلغ.</li>
     </ol>
     <a class="btn primary" href="https://github.com/Mortada2003/iq/tree/ccr-f96d9c25-oo9ndt/trading_firm">⬇️ برنامج الكمبيوتر على GitHub</a>
   </div>`;
@@ -423,9 +606,10 @@ function localAccountsTab() {
 (async () => {
   await detectMode();
   if (local) {
+    state = local.snapshot(0);
     localAccountsTab();
-    $('#sim-speed').value = '3';
-    try { await api('POST', 'simulation/start', { speed: 3, fresh: false }); } catch { /* already running */ }
+    $('#train-speed').value = '10';
+    try { await api('POST', 'training/start', { balance: trainBalance(), speed: 10 }); } catch { /* already running */ }
   } else {
     loadAccounts().catch(() => {});
   }
