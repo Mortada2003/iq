@@ -34,7 +34,10 @@
       <option value="40" selected>40 شمعة/ث</option>
       <option value="0">أقصى سرعة</option>
     </select>
-    <button id="btn-train" class="btn ghost" title="يتدربون على أسعار السوق الحقيقية بالرصيد الوهمي اللي حددته">🎓 تدريب</button>
+    <div class="seg" role="group" aria-label="تدريب أو حي">
+      <button id="btn-train" class="btn" title="يتدربون على أسعار السوق الحقيقية السابقة بالرصيد الوهمي اللي حددته">🎓 تدريب</button>
+      <button id="btn-live" class="btn" title="السوق المباشر من حسابك بـ MT5، بالمبلغ اللي حددته (أموال وهمية)">📡 حي</button>
+    </div>
     <button id="btn-stop" class="btn danger">■ إيقاف</button>
     <button id="btn-panel" class="btn ghost only-mobile">☰</button>
   </div>

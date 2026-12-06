@@ -1,10 +1,10 @@
 // The whole firm running inside the browser (phone app / no Python server).
 // A faithful port of firm/*.py: same floors, same votes, same learning rules, same knowledge book.
-// It trains on REAL market history (EURUSD H1) with a virtual balance you choose.
+// It trains on REAL market history (EURUSD + gold, H1, year after year) with a virtual balance you choose.
 // Real MT5 trading (demo, paper, real money) needs the Windows PC version.
 
 const CFG = {
-  timeframe: 'H1', tfMinutes: 60, symbols: ['EURUSD'],
+  timeframe: 'H1', tfMinutes: 60, symbols: ['EURUSD', 'XAUUSD'],
   graduation: { min_trades: 50, min_profit_factor: 1.2, max_drawdown_r: 10.0 },
   trade: { sl_atr: 1.5, rr: 2.0, shadow_max_bars: 96, shadow_cooldown_bars: 4 },
   makers: { consensus: 'weighted', threshold: 0.3, min_agree: 2, trust_prior: 20, trust_strength: 2.0 },
@@ -15,8 +15,16 @@ const CFG = {
   backtest: { spread_points: 15, point: 0.00001, tick_size: 0.00001, tick_value: 1.0,
     volume_min: 0.01, volume_max: 100, volume_step: 0.01 },
 };
-// Real EURUSD hourly prices 2017-04 → 2018-02 (from backtesting.py, AGPL-3.0, see data/README.md)
-const DATA = [{ symbol: 'EURUSD', tf: 'H1', url: 'data/EURUSD_H1_2017-2018.csv' }];
+// Real hourly prices. data/manifest.json lists every file (EURUSD + XAUUSD, one per year, see data/README.md);
+// this one is the fallback when there is no manifest (from backtesting.py, AGPL-3.0).
+const DATA = [{ symbol: 'EURUSD', tf: 'H1', url: 'data/EURUSD_H1_2017-2018.csv', chunk: '2017' }];
+const TAIL = 300;                 // bars carried into the next year's file so indicators never restart
+// a standard 1-lot contract in USD, like firm/data.py guess_spec
+function specFor(sym) {
+  const b = CFG.backtest, vol = { volume_min: b.volume_min, volume_max: b.volume_max, volume_step: b.volume_step };
+  if (sym.startsWith('XAU')) return { point: 0.01, tick_size: 0.01, tick_value: 1.0, ...vol };
+  return { point: b.point, tick_size: b.tick_size, tick_value: b.tick_value, ...vol };
+}
 const WARMUP = 210;
 const STORE = 'trading-firm-brain-v2';
 const FEATURES = ['trend', 'rsi', 'adx', 'vol', 'mom', 'score', 'body'];
@@ -458,8 +466,8 @@ function graduation(track) {
 
 // ------------------------------------------------------------ virtual broker
 class SimBroker {
-  constructor(spec, balance) { Object.assign(this, { spec, balance, equity: balance, positions: new Map(), next: 800000001, last: {} }); }
-  pnl(p, px) { return ((p.dir * (px - p.entry)) / this.spec.tick_size) * this.spec.tick_value * p.volume; }
+  constructor(balance) { Object.assign(this, { balance, equity: balance, positions: new Map(), next: 800000001, last: {} }); }
+  pnl(p, px) { const sp = specFor(p.symbol); return ((p.dir * (px - p.entry)) / sp.tick_size) * sp.tick_value * p.volume; }
   setBar(sym, bar, spread) {
     this.last[sym] = [bar, spread];
     const closed = [];
@@ -710,51 +718,113 @@ export class LocalEngine {
     throw new Error('ربط حسابات MT5 والتداول الحقيقي يشتغل بس من برنامج الكمبيوتر (ويندوز).');
   }
 
-  async loadData() {
-    if (this.data) return;
-    const sets = [];
-    for (const d of DATA) {
-      const res = await fetch(d.url);
-      if (!res.ok) throw new Error(`ما كدرت أحمّل بيانات السوق (${d.symbol})`);
-      sets.push([d.symbol, addIndicators(parseCsv(await res.text()))]);
+  // every data file, grouped into chunks (one year of every symbol) that are loaded one at a time
+  async loadManifest() {
+    if (this.files) return;
+    let files = null;
+    try { const r = await fetch('data/manifest.json', { cache: 'no-store' }); if (r.ok) files = await r.json(); } catch { /* fallback */ }
+    this.files = (Array.isArray(files) && files.length ? files : DATA).map((f) => ({ ...f, chunk: String(f.chunk || f.from?.slice(0, 4) || '') }));
+    this.chunks = [...new Set(this.files.map((f) => f.chunk))].sort();
+  }
+  // the firm already learned every bar of this file it can learn (a seen range covers it)
+  learned(f) {
+    if (!f.learn_from || !f.to) return false;
+    const a = tms(f.learn_from), b = tms(f.to);
+    return (this.company.seen[f.symbol] || []).some(([x, y]) => x <= a && b <= y);
+  }
+  async fetchRows(f) {
+    const res = await fetch(f.url);
+    if (!res.ok) throw new Error(`ما كدرت أحمّل بيانات السوق (${f.symbol} ${f.chunk})`);
+    return parseCsv(await res.text());
+  }
+  // loads chunk k (with the previous chunk's last bars for warm-up) and builds its timeline
+  async loadChunk(k) {
+    const files = this.files.filter((f) => f.chunk === this.chunks[k]);
+    const data = {}, starts = {};
+    for (const f of files) {
+      let tail = this.tails[f.symbol];
+      if (!tail && k > 0) {
+        const prev = this.files.find((x) => x.chunk === this.chunks[k - 1] && x.symbol === f.symbol);
+        if (prev) tail = (await this.fetchRows(prev)).slice(-TAIL);
+      }
+      tail = tail || [];
+      const last = tail.length ? tail[tail.length - 1].time : -Infinity;
+      const rows = addIndicators(tail.concat((await this.fetchRows(f)).filter((r) => r.time > last)));
+      data[f.symbol] = rows; starts[f.symbol] = tail.length ? tail.length : WARMUP;
+      this.tails[f.symbol] = rows.slice(-TAIL).map(({ time, open, high, low, close }) => ({ time, open, high, low, close }));
     }
-    this.data = Object.fromEntries(sets);
+    this.data = data;
+    this.timeline = [];
+    for (const [sym, rows] of Object.entries(data)) for (let i = starts[sym]; i < rows.length; i++) this.timeline.push([rows[i].time, sym, i]);
+    this.timeline.sort((x, y) => x[0] - y[0]);
+    this.pos = 0;
+    const co = this.company;
+    const fresh = this.timeline.filter(([t, sym]) => !co.isSeen(sym, t)).length;
+    if (this.timeline.length) {
+      const d = (ms) => tstr(ms).slice(0, 10);
+      this.span = `${Object.keys(data).join(' + ')} ${d(this.timeline[0][0])} → ${d(this.timeline[this.timeline.length - 1][0])}`;
+    }
+    return fresh;
+  }
+  // the next chunk that still has something to teach, loaded; false when everything was learned
+  async nextChunk() {
+    while (++this.chunk < this.chunks.length) {
+      const files = this.files.filter((f) => f.chunk === this.chunks[this.chunk]);
+      if (files.every((f) => this.learned(f))) { for (const f of files) delete this.tails[f.symbol]; continue; }
+      this.message = `تحميل أسعار ${this.chunks[this.chunk]}...`;
+      if (await this.loadChunk(this.chunk)) return true;
+    }
+    return false;
+  }
+  // with too little money even the smallest lot (0.01) risks more than the firm allows: say so
+  smallMoneyNote(balance) {
+    const L = CFG.leadership, notes = [];
+    for (const [sym, rows] of Object.entries(this.data || {})) {
+      const atr = rows.map((r) => r.atr).filter((x) => x > 0).sort((a, b) => a - b);
+      if (!atr.length) continue;
+      const sp = specFor(sym), slDist = CFG.trade.sl_atr * atr[atr.length >> 1];
+      const need = (sp.volume_min * (slDist / sp.tick_size) * sp.tick_value) / 1.5 / (L.risk_per_trade_pct / 100);
+      if (balance < need) notes.push(`${sym} ~${Math.ceil(need / 10) * 10}$`);
+    }
+    return notes.length ? `بهذا المبلغ أصغر صفقة (0.01 لوت) تخاطر أكثر من ${L.risk_per_trade_pct}% من الرصيد، فالشركة تتعلم من الصفقات الوهمية بس وما تفتح صفقات. أقل مبلغ تنفتح بيه صفقة: ${notes.join('، ')}.` : '';
   }
 
   async start(balance, speed) {
-    if (this.timer) throw new Error('الشركة شغالة. وقّفها أول.');
+    if (this.timer || this.status === 'connecting') throw new Error('الشركة شغالة. وقّفها أول.');
     balance = Number(balance);
     if (!(balance >= 10 && balance <= 10000000)) throw new Error('المبلغ لازم يكون بين 10 و 10,000,000');
     this.status = 'connecting'; this.message = 'تحميل أسعار السوق الحقيقية...';
-    await this.loadData();
-    const co = this.company, b = CFG.backtest;
-    co.pending.clear();
-    co.risk.useAccount(`history:${Date.now()}`);
-    this.spec = { tick_size: b.tick_size, tick_value: b.tick_value, volume_min: b.volume_min, volume_max: b.volume_max, volume_step: b.volume_step };
-    this.broker = new SimBroker(this.spec, balance);
-    this.timeline = [];
-    for (const [sym, rows] of Object.entries(this.data)) for (let i = WARMUP; i < rows.length; i++) this.timeline.push([rows[i].time, sym, i]);
-    this.timeline.sort((x, y) => x[0] - y[0]);
-    this.pos = 0;
-    this.fresh = this.timeline.filter(([t, s]) => !co.isSeen(s, t)).length;
-    this.done = 0;
-    const first = tstr(this.timeline[0][0]).slice(0, 10), last = tstr(this.timeline[this.timeline.length - 1][0]).slice(0, 10);
-    this.span = `${Object.keys(this.data).join(', ')} ${first} → ${last}`;
-    if (!this.fresh) {
-      this.status = 'stopped';
-      this.message = `الشركة تعلمت من كل هالبيانات الحقيقية قبل (${this.span}). خبرة جديدة تجي من برنامج الكمبيوتر: التداول الورقي أو الديمو على السوق المباشر، أو التدريب على تاريخ حسابك بـ MT5.`;
-      this.log(this.message, 'warn');
-      return;
+    try {
+      await this.loadManifest();
+      const co = this.company;
+      co.pending.clear();
+      co.risk.useAccount(`history:${Date.now()}`);
+      this.broker = new SimBroker(balance);
+      this.tails = {}; this.chunk = -1; this.done = 0;
+      this.left = this.files.filter((f) => !this.learned(f)).reduce((n, f) => n + (f.bars || 0), 0);
+      const more = await this.nextChunk();
+      if (this.status !== 'connecting') return; // stopped while loading
+      if (!more) {
+        this.status = 'stopped';
+        this.message = `الشركة تعلمت من كل البيانات الحقيقية اللي بالتطبيق (${this.files.map((f) => `${f.symbol} ${f.chunk}`).join('، ')}). خبرة جديدة تجي من الوضع الحي: برنامج الكمبيوتر أو الـ VPS.`;
+        this.log(this.message, 'warn');
+        return;
+      }
+    } catch (e) {
+      this.status = 'error'; this.message = e.message; this.log(e.message, 'error');
+      throw e;
     }
     this.mode = 'history'; this.status = 'running';
     this.trainBalance = balance;
     this.account = { login: 'TRAIN', server: 'تاريخ السوق الحقيقي', currency: 'USD', mode: 'history', balance, equity: balance, leverage: 0, name: 'تدريب' };
-    this.message = `تدريب على السوق الحقيقي: ${this.span} (${CFG.timeframe}) - ${this.fresh} شمعة جديدة - رصيد وهمي ${balance.toLocaleString('en-US')}`;
-    this.log(this.message);
-    const perTick = speed > 0 ? Math.max(1, Math.round(speed / 20)) : 60;
-    const every = speed > 0 ? Math.max(16, 1000 / speed * perTick) : 16;
+    const note = this.smallMoneyNote(balance);
+    this.message = `تدريب على السوق الحقيقي: ${this.span} (${CFG.timeframe}) - رصيد وهمي ${balance.toLocaleString('en-US')}${note ? ' - ⚠️ ' + note : ''}`;
+    this.log(`تدريب على السوق الحقيقي: ${this.span} (${CFG.timeframe}) - رصيد وهمي ${balance.toLocaleString('en-US')}`);
+    if (note) this.log(note, 'warn');
+    this.perTick = speed > 0 ? Math.max(1, Math.round(speed / 20)) : 60;
+    const every = speed > 0 ? Math.max(16, 1000 / speed * this.perTick) : 16;
     this.lastSave = Date.now();
-    this.timer = setInterval(() => this.step(perTick), every);
+    this.timer = setInterval(() => this.step(this.perTick), every);
   }
 
   stop(msg) {
@@ -767,29 +837,46 @@ export class LocalEngine {
   }
 
   step(n) {
-    const co = this.company, br = this.broker, spread = CFG.backtest.spread_points * CFG.backtest.point;
+    if (this.loading || !this.timer) return;
+    const co = this.company, br = this.broker;
     let learned = 0, t = null;
     while (learned < n && this.pos < this.timeline.length) {
       const [time, sym, i] = this.timeline[this.pos++];
-      const rows = this.data[sym], row = rows[i];
+      const rows = this.data[sym], row = rows[i], spec = specFor(sym);
       t = time;
-      for (const [tk, pr, w] of br.setBar(sym, row, spread)) co.onClose(tk, pr, w);
+      for (const [tk, pr, w] of br.setBar(sym, row, CFG.backtest.spread_points * spec.point)) co.onClose(tk, pr, w);
       co.updateShadows(sym, row);
       if (co.isSeen(sym, time)) continue;
       const [bid, ask] = br.quote(sym);
-      co.decide({ symbol: sym, time, row, prev: rows[i - 1], bid, ask, spec: this.spec, balance: br.balance, equity: br.equity,
+      co.decide({ symbol: sym, time, row, prev: rows[i - 1], bid, ask, spec, balance: br.balance, equity: br.equity,
         open_total: br.count(), open_symbol: br.count(sym), account_mode: 'history' }, br);
       learned++; this.done++;
     }
     if (t != null) {
       this.account = { login: 'TRAIN', server: 'تاريخ السوق الحقيقي', currency: 'USD', mode: 'history', balance: br.balance, equity: br.equity,
-        leverage: 0, name: 'تدريب', bar_time: tstr(t), progress: r3(this.done / this.fresh) };
+        leverage: 0, name: 'تدريب', bar_time: tstr(t), progress: r3(Math.min(1, this.done / Math.max(1, this.left))) };
     }
-    if (this.pos >= this.timeline.length) {
-      this.stop(`خلص التدريب: تعلموا من كل البيانات الحقيقية المتوفرة (${this.span}). الخبرة الجديدة تجي من التداول الورقي أو الديمو على السوق المباشر من برنامج الكمبيوتر.`);
-      return;
-    }
+    if (this.pos >= this.timeline.length) { this.advance(); return; }
     if (this.dirty && Date.now() - this.lastSave > 20000) { this.lastSave = Date.now(); this.saveBrain(); }
+  }
+
+  // this year is done: save, then carry on with the next one without stopping
+  async advance() {
+    this.loading = true;
+    this.saveBrain();
+    try {
+      if (!(await this.nextChunk())) {
+        this.stop(`خلص التدريب: تعلموا من كل البيانات الحقيقية اللي بالتطبيق. الخبرة الجديدة تجي من الوضع الحي (برنامج الكمبيوتر أو الـ VPS).`);
+        return;
+      }
+      if (!this.timer) return; // stopped while loading
+      this.message = `تدريب على السوق الحقيقي: ${this.span} (${CFG.timeframe}) - رصيد وهمي ${this.trainBalance.toLocaleString('en-US')}`;
+      this.log(`➡️ ${this.span}`);
+    } catch (e) {
+      this.stop(e.message);
+    } finally {
+      this.loading = false;
+    }
   }
 
   knowledge(agent, kind, before, limit) {
@@ -816,7 +903,7 @@ export class LocalEngine {
     const rules = keeper.rules, b = co.book;
     return {
       engine: { status: this.status, mode: this.mode, message: this.message, mode_name: this.mode ? SOURCE.history : '', real: false, budget: null, train_balance: this.trainBalance,
-        timeframe: CFG.timeframe, symbols: CFG.symbols, history_files: DATA.map((d) => `${d.symbol} ${d.tf}`), local: true, brain_where: this.store.where },
+        timeframe: CFG.timeframe, symbols: CFG.symbols, history_files: (this.files || DATA).map((d) => `${d.symbol} ${d.tf} ${d.chunk}`), local: true, brain_where: this.store.where },
       account: this.account,
       positions: this.broker ? this.broker.list() : [],
       ceo: co.ceo,

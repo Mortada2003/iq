@@ -4,3 +4,6 @@ __pycache__/
 .pytest_cache/
 accounts.json
 accounts.tmp
+# Dukascopy prices are for your own use only: tools/fetch_dukascopy.py downloads them
+data/dukascopy/
+data/manifest.json

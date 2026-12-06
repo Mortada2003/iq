@@ -29,10 +29,10 @@ TIMEFRAMES = ("M1", "M5", "M15", "M30", "H1", "H4", "D1")
 
 
 def bundled_history(folder) -> list:
-    """Real market files in data/: named SYMBOL_TIMEFRAME....csv (e.g. EURUSD_H1_2017-2018.csv).
-    Drop more MT5 'Export Bars' files there and the firm trains on them too."""
+    """Real market files in data/ and its subfolders: named SYMBOL_TIMEFRAME....csv (e.g. EURUSD_H1_2017-2018.csv,
+    data/dukascopy/XAUUSD_H1_2024.csv). Drop more MT5 'Export Bars' files there and the firm trains on them too."""
     out = []
-    for f in sorted(Path(folder).glob("*.csv")):
+    for f in sorted(Path(folder).rglob("*.csv")):
         parts = f.stem.upper().split("_")
         if len(parts) >= 2 and parts[1] in TIMEFRAMES:
             out.append((parts[0], parts[1], f))

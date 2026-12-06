@@ -477,6 +477,7 @@ async function accountAction(btn, accounts) {
       if (!(await ask(`<h3>📄 تداول ورقي على ${esc(acc.name)}</h3><p>الشركة تاخذ الأسعار <b>المباشرة</b> من حسابك بـ MT5 وتتداول بنفس الخوارزمية بالضبط،
         بس برصيد <b>وهمي ${fmt(bal)}</b> (تغيّره من «رصيد التدريب» فوق). ولا صفقة توصل للوسيط.</p>`, '📄 ابدأ'))) return;
       await api('POST', `accounts/${id}/paper`, { balance: bal });
+      localStorage.setItem('live-account', id);
       toast('📄 بدا التداول الورقي على السوق المباشر');
       showTab('live');
     } else if (act === 'history') {
@@ -513,30 +514,56 @@ async function accountAction(btn, accounts) {
   }
 }
 
-// While training runs, typing a new amount turns the button into "start again with this amount".
-// It never interrupts live, paper or real-money trading: those are stopped only with the stop button.
-function trainState() {
+// One switch: 🎓 training (real past prices) ⇄ 📡 live (the live market from MT5), both with the amount you set.
+// The lit side is what runs now. Tapping the other side switches; after a new amount, the lit side restarts with it.
+// It never stops trading on an account (demo or real money): only the stop button does that.
+function modeState() {
   const e = state?.engine || {};
   const busy = e.status === 'running' || e.status === 'connecting';
-  const training = busy && e.mode === 'history';
-  const changed = training && e.train_balance != null && Number(e.train_balance) !== trainBalance();
-  return { busy, training, changed };
+  const now = !busy ? '' : e.mode === 'history' ? 'train' : e.mode === 'paper' ? 'live' : 'account';
+  const changed = (now === 'train' || now === 'live') && e.train_balance != null && Number(e.train_balance) !== trainBalance();
+  return { busy, now, changed };
 }
 
 function renderTrainButton() {
-  const { busy, changed } = trainState();
-  const btn = $('#btn-train');
-  btn.disabled = busy && !changed;
-  btn.textContent = changed ? `🔁 ابدأ بـ ${fmt(trainBalance())}` : '🎓 تدريب';
-  btn.classList.toggle('primary', changed);
-  btn.classList.toggle('ghost', !changed);
+  const { now, changed } = modeState();
+  for (const [id, m, label] of [['#btn-train', 'train', '🎓 تدريب'], ['#btn-live', 'live', '📡 حي']]) {
+    const btn = $(id), on = now === m;
+    btn.classList.toggle('on', on);
+    btn.classList.toggle('change', on && changed);
+    btn.textContent = on && changed ? `🔁 ابدأ بـ ${Math.round(trainBalance()).toLocaleString('en-US')}` : label;
+    btn.disabled = now === 'account' || (on && !changed);
+  }
 }
 
-async function startTraining(body) {
-  if (trainState().training) await api('POST', 'stop');
-  await api('POST', 'training/start', body);
+async function liveAccount() {
+  const { accounts } = await api('GET', 'accounts');
+  const saved = localStorage.getItem('live-account');
+  return accounts.find((a) => a.id === saved) || accounts.find((a) => a.kind === 'demo') || accounts[0];
+}
+
+async function startMode(m) {
+  if (m === 'live' && local) {
+    openModal(`<h3>📡 الوضع الحي</h3>
+      <p>الحي يعني الشركة تشتغل على أسعار السوق <b>هسه</b>، وهاي الأسعار تجي من <b>MetaTrader 5</b> وحسابك بـ JustMarkets.</p>
+      <p>تطبيق Claude بالموبايل ما يسمح للصفحة تتصل بأي موقع برّه، فما تكدر توصل لـ MT5 ولا لأسعار السوق المباشرة. لهذا الحي يشتغل من <b>برنامج الكمبيوتر</b> أو من <b>كمبيوتر ويندوز بالإنترنت (VPS)</b>، وانت تفتحه من موبايلك بتطبيق Windows App وتشوف نفس هاي اللوحة.</p>
+      <p>بالموبايل يبقى <b>🎓 التدريب</b> على سنين من أسعار اليورو والذهب الحقيقية.</p>
+      <a class="btn primary" href="https://github.com/Mortada2003/iq/tree/ccr-f96d9c25-oo9ndt/trading_firm/README.md">🖥️ شلون أشغّل VPS بسطر واحد (قسم «بدون لابتوب»)</a>`);
+    return;
+  }
+  let acc = null;
+  if (m === 'live') {
+    acc = await liveAccount();
+    if (!acc) { showTab('accounts'); throw new Error('ضيف حسابك (JustMarkets / MT5) أول من تبويب الحسابات، وبعدين اضغط 📡 حي.'); }
+  }
+  const { now } = modeState();
+  if (now === 'train' || now === 'live') await api('POST', 'stop');
+  if (m === 'train') await api('POST', 'training/start', { balance: trainBalance(), speed: Number($('#train-speed').value) });
+  else await api('POST', `accounts/${acc.id}/paper`, { balance: trainBalance() });
   const s = await api('GET', 'state?since=0');
   if (s.engine.status === 'stopped' || s.engine.status === 'error') throw new Error(s.engine.message);
+  toast(m === 'train' ? `🎓 بدا التدريب على أسعار السوق الحقيقية برصيد وهمي ${fmt(trainBalance())}`
+    : `📡 حي على ${acc.name}: السوق المباشر برصيد وهمي ${fmt(trainBalance())}`);
 }
 
 function trainBalance() {
@@ -600,12 +627,11 @@ function showTab(name) {
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 $('#btn-panel').addEventListener('click', () => document.body.classList.toggle('sheet-open'));
 
-$('#btn-train').addEventListener('click', async () => {
-  try {
-    await startTraining({ balance: trainBalance(), speed: Number($('#train-speed').value) });
-    toast(`🎓 بدا التدريب على أسعار السوق الحقيقية برصيد وهمي ${fmt(trainBalance())}`);
-  } catch (e) { toast(e.message, true); }
-});
+for (const [id, m] of [['#btn-train', 'train'], ['#btn-live', 'live']]) {
+  $(id).addEventListener('click', async () => {
+    try { await startMode(m); } catch (e) { toast(e.message, true); }
+  });
+}
 $('#train-balance').addEventListener('input', () => { localStorage.setItem('train-balance', String(trainBalance())); renderTrainButton(); });
 if (localStorage.getItem('train-balance')) $('#train-balance').value = localStorage.getItem('train-balance');
 $('#btn-stop').addEventListener('click', async () => {

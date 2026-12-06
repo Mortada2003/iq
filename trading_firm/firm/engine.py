@@ -293,8 +293,12 @@ class Engine:
                 live.shutdown()
         out = []
         b = cfg["backtest"]
+        files = {}
         for sym, tf, path in bundled_history(self.root / "data"):
-            df = load_csv(path)
+            files.setdefault((sym, tf), []).append(load_csv(path))
+        for (sym, tf), dfs in files.items():
+            # several files of one symbol (e.g. one per year) become one continuous history
+            df = pd.concat(dfs, ignore_index=True).drop_duplicates("time").sort_values("time").reset_index(drop=True)
             spec = guess_spec(sym, float(df["close"].iloc[-1]), b)
             if "spread" in df.columns:
                 df["spread"] = df["spread"] * spec.point

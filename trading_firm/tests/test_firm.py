@@ -145,6 +145,26 @@ def test_engine_trains_on_real_history_once(tmp_path):
     assert len(book["items"]) == 5 and all(it["kind"] == "trade" for it in book["items"])
 
 
+def test_history_files_of_one_symbol_become_one_history(tmp_path):
+    """Yearly files (data/dukascopy/EURUSD_H1_2019.csv, ..._2020.csv) are one continuous history, gold gets its own spec."""
+    from firm.engine import Engine
+    root = make_root(tmp_path)
+    src = (ROOT / "data" / "EURUSD_H1_2017-2018.csv").read_text().strip().split("\n")
+    rows = [",".join(["time"] + r.split(",")[1:]) if i == 0 else r for i, r in enumerate(src)]
+    sub = root / "data" / "dukascopy"
+    sub.mkdir(parents=True)
+    (sub / "EURUSD_H1_2017.csv").write_text("\n".join(rows[:2600]) + "\n")
+    (sub / "EURUSD_H1_2018.csv").write_text("\n".join([rows[0]] + rows[2500:]) + "\n")  # overlaps by 100 bars
+    gold = [rows[0]] + [",".join([r.split(",")[0]] + [f"{float(x) * 1500:.2f}" for x in r.split(",")[1:5]] + r.split(",")[5:])
+                        for r in rows[1:400]]
+    (sub / "XAUUSD_H1_2017.csv").write_text("\n".join(gold) + "\n")
+    sets = {s: (df, spec) for s, _, df, spec in Engine(root)._history(json.loads((root / "config.json").read_text()), None)}
+    assert set(sets) == {"EURUSD", "XAUUSD"}
+    eur = sets["EURUSD"][0]
+    assert len(eur) == len(rows) - 1 and eur["time"].is_monotonic_increasing and not eur["time"].duplicated().any()
+    assert sets["XAUUSD"][1].tick_size == 0.01
+
+
 def test_engine_paper_trades_live_market_with_virtual_money(tmp_path):
     from firm.engine import Engine
     fake_mt5.reset(trade_mode=2)                       # even on a real account, paper sends no orders
