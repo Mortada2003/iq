@@ -762,7 +762,8 @@ export class LocalEngine {
     const fresh = this.timeline.filter(([t, sym]) => !co.isSeen(sym, t)).length;
     if (this.timeline.length) {
       const d = (ms) => tstr(ms).slice(0, 10);
-      this.span = `${Object.keys(data).join(' + ')} ${d(this.timeline[0][0])} → ${d(this.timeline[this.timeline.length - 1][0])}`;
+      const src = [...new Set(files.map((f) => f.source).filter(Boolean))].join(' + ');
+      this.span = `${Object.keys(data).join(' + ')} ${d(this.timeline[0][0])} → ${d(this.timeline[this.timeline.length - 1][0])}${src ? ` (${src})` : ''}`;
     }
     return fresh;
   }
