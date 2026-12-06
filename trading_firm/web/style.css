@@ -275,3 +275,13 @@ a.btn { display: inline-block; text-decoration: none; margin-top: 6px; }
   .tabs button { padding: 10px 2px; font-size: 13px; }
   input, select { font-size: 16px; }
 }
+
+/* account form: only the fields of the chosen connection */
+#acc-form .cloud-only { display: none; }
+#acc-form.cloud .cloud-only { display: block; }
+#acc-form.cloud .mt5-only { display: none; }
+.cmd { display: flex; gap: 6px; align-items: center; margin: 6px 0; background: #0b1020; border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px; }
+.cmd code { flex: 1; font-size: 12px; overflow-wrap: anywhere; text-align: left; }
+.cmd .btn { flex: none; }
+#modal a:not(.btn), .hint a:not(.btn) { color: #7dd3fc; }

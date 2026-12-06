@@ -433,7 +433,7 @@ async function loadAccounts() {
   box.innerHTML = accounts.map((a) => `
     <div class="card acc ${a.real_allowed ? 'allowed' : ''}" data-id="${a.id}">
       <div class="top"><b>${esc(a.name)}</b><span class="badge ${a.kind}">${MODE_AR[a.kind]}</span></div>
-      <div class="sub">${esc(a.broker)} · #${esc(a.login)} @ ${esc(a.server)}${a.has_password ? '' : ' · (بدون كلمة سر)'}</div>
+      <div class="sub">${esc(a.broker)} · #${esc(a.login)} @ ${esc(a.server)}${a.platform === 'metaapi' ? ` · ☁️ MetaApi (${esc(a.region)})` : (a.has_password ? '' : ' · (بدون كلمة سر)')}</div>
       <div class="btns">
         <button class="btn small" data-act="test">🔌 اختبار</button>
         ${a.kind === 'demo' ? '<button class="btn small ok" data-act="start">▶ تشغيل ديمو</button>' : ''}
@@ -499,9 +499,14 @@ async function accountAction(btn, accounts) {
       loadAccounts();
     } else if (act === 'edit') {
       const f = $('#acc-form');
-      ['id', 'name', 'broker', 'kind', 'login', 'server', 'path'].forEach((k) => { f.elements[k].value = acc[k] || ''; });
+      ['id', 'name', 'broker', 'kind', 'login', 'server', 'path', 'metaapi_id'].forEach((k) => { f.elements[k].value = acc[k] || ''; });
+      f.elements.platform.value = acc.platform || 'mt5';
+      f.elements.region.value = acc.region || 'new-york';
       f.elements.password.value = '';
       f.elements.password.placeholder = 'اتركها فارغة حتى تبقى كلمة السر القديمة';
+      f.elements.token.value = '';
+      f.elements.token.placeholder = acc.has_token ? 'اتركه فارغ حتى يبقى التوكن القديم' : 'يبقى بس بهذا الجهاز';
+      platformFields();
       $('#form-title').textContent = `✏️ تعديل ${acc.name}`;
       f.scrollIntoView({ behavior: 'smooth' });
     } else if (act === 'del') {
@@ -542,13 +547,32 @@ async function liveAccount() {
   return accounts.find((a) => a.id === saved) || accounts.find((a) => a.kind === 'demo') || accounts[0];
 }
 
+// Live trading from an Android phone: Termux runs the firm, MetaApi runs MT5 in the cloud (no PC, no VPS)
+const TERMUX_CMD = 'curl -fsSL https://raw.githubusercontent.com/Mortada2003/iq/ccr-f96d9c25-oo9ndt/trading_firm/setup_termux.sh | bash';
+const ANDROID_STEPS = `
+  <h4>📱 تداول آلي من موبايل أندرويد (بدون كمبيوتر)</h4>
+  <ol class="hint">
+    <li>بموقع <a href="https://app.metaapi.cloud" target="_blank" rel="noopener">app.metaapi.cloud</a> سجّل وضيف حسابك JustMarkets (MT5): رقم الحساب وكلمة السر والسيرفر. هم يشغّلون MT5 بسيرفراتهم. انتظر لحد ما يصير <b>Deployed</b>، وانسخ الـ Account ID والمنطقة، والـ API token من صفحة API access.</li>
+    <li>نزّل تطبيق <b>Termux</b> من F-Droid، وافتحه والصق هذا السطر:
+      <div class="cmd"><code dir="ltr">${TERMUX_CMD}</code><button class="btn small" type="button" data-copy="${TERMUX_CMD}">📋 نسخ</button></div></li>
+    <li>اكتب <code>firm</code>. تنفتح اللوحة بمتصفح الموبايل. من الحسابات ضيف حسابك واختار «MT5 سحابي عن طريق MetaApi»، وابدي بالديمو.</li>
+    <li>خلي الموبايل على الشاحن والواي فاي، وطفّي «تحسين البطارية» لـ Termux من إعدادات أندرويد.</li>
+  </ol>
+  <p class="hint">MetaApi خدمة خارجية وممكن تكون مدفوعة. شوف أسعارها بموقعهم قبل ما تبدي.</p>`;
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-copy]');
+  if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.copy); toast('📋 انسخ. الصقه بـ Termux'); }
+  catch { toast('ما كدرت أنسخ. اضغط على السطر مطولاً وانسخه', true); }
+});
+
 async function startMode(m) {
   if (m === 'live' && local) {
     openModal(`<h3>📡 الوضع الحي</h3>
       <p>الحي يعني الشركة تشتغل على أسعار السوق <b>هسه</b>، وهاي الأسعار تجي من <b>MetaTrader 5</b> وحسابك بـ JustMarkets.</p>
-      <p>تطبيق Claude بالموبايل ما يسمح للصفحة تتصل بأي موقع برّه، فما تكدر توصل لـ MT5 ولا لأسعار السوق المباشرة. لهذا الحي يشتغل من <b>برنامج الكمبيوتر</b> أو من <b>كمبيوتر ويندوز بالإنترنت (VPS)</b>، وانت تفتحه من موبايلك بتطبيق Windows App وتشوف نفس هاي اللوحة.</p>
-      <p>بالموبايل يبقى <b>🎓 التدريب</b> على سنين من أسعار اليورو والذهب الحقيقية.</p>
-      <a class="btn primary" href="https://github.com/Mortada2003/iq/tree/ccr-f96d9c25-oo9ndt/trading_firm/README.md">🖥️ شلون أشغّل VPS بسطر واحد (قسم «بدون لابتوب»)</a>`);
+      <p>هاي الصفحة داخل تطبيق Claude ممنوعة تتصل بأي موقع برّه، فما تكدر توصل لـ MT5 بنفسها. بس تكدر تشغّل نفس الشركة <b>على موبايلك</b> بالطريقة هاي:</p>
+      ${ANDROID_STEPS}
+      <p class="hint">أو من كمبيوتر ويندوز أو VPS بسطر واحد (قسم «بدون لابتوب» بملف README).</p>`);
     return;
   }
   let acc = null;
@@ -599,7 +623,9 @@ function resetForm() {
   f.reset();
   f.elements.id.value = '';
   f.elements.password.placeholder = 'كلمة سر التداول (Master password)';
+  f.elements.token.placeholder = 'يبقى بس بهذا الجهاز';
   $('#form-title').textContent = '➕ إضافة حساب JustMarkets / MT5';
+  platformFields();
   $('#form-error').textContent = '';
 }
 
@@ -618,6 +644,13 @@ $('#acc-form').addEventListener('submit', async (ev) => {
   }
 });
 $('#form-cancel').addEventListener('click', resetForm);
+// MT5 on this Windows PC needs the password (and maybe the terminal path); MetaApi needs its account id, region, token
+function platformFields() {
+  const cloud = $('#acc-platform').value === 'metaapi';
+  $('#acc-form').classList.toggle('cloud', cloud);
+}
+$('#acc-platform').addEventListener('change', platformFields);
+platformFields();
 
 // ------------------------------------------------------------ controls
 function showTab(name) {
@@ -642,16 +675,13 @@ function localAccountsTab() {
   $('#acc-form').classList.add('hidden');
   $('#acc-list').innerHTML = `<div class="card">
     <h3>📱 هذا تطبيق الموبايل</h3>
-    <p class="hint">بالموبايل الشركة تتدرب على <b>أسعار السوق الحقيقية</b> (EURUSD كل ساعة، 2017-2018) بنفس خوارزمية التداول الحقيقي،
+    <p class="hint">هنا الشركة تتدرب على <b>أسعار السوق الحقيقية</b> (اليورو والذهب كل ساعة، سنين) بنفس خوارزمية التداول الحقيقي،
     بالرصيد الوهمي اللي تحدده فوق. كل شمعة يتعلمون منها مرة وحدة بس، فالخبرة والمستوى حقيقيين.</p>
     <p class="hint">مخ الشركة ينحفظ: <b>${esc(state?.engine?.brain_where || 'هذا الجهاز')}</b>.</p>
     <p class="hint">ربط حسابات <b>JustMarkets / MT5</b>، والتداول الورقي والديمو على السوق المباشر، والتداول <b>بأموال حقيقية</b> بإذنك،
-    كلها تصير من <b>برنامج الكمبيوتر</b> لأن MetaTrader 5 يسمح للروبوتات تتداول بس من ويندوز:</p>
-    <ol class="hint">
-      <li>نزّل البرنامج على الكمبيوتر وشغّل <code>START.bat</code>.</li>
-      <li>من تبويب الحسابات هناك ضيف حسابك، واختبره، ودرّب الشركة، وبعدين أعطها إذن ومبلغ.</li>
-    </ol>
-    <a class="btn primary" href="https://github.com/Mortada2003/iq/tree/ccr-f96d9c25-oo9ndt/trading_firm">⬇️ برنامج الكمبيوتر على GitHub</a>
+    يصير من نفس الشركة لما تشتغل <b>برّه</b> تطبيق Claude: على موبايل أندرويد، أو كمبيوتر ويندوز، أو VPS.</p>
+    ${ANDROID_STEPS}
+    <a class="btn ghost" href="https://github.com/Mortada2003/iq/tree/ccr-f96d9c25-oo9ndt/trading_firm">⬇️ البرنامج والشرح على GitHub</a>
   </div>`;
 }
 

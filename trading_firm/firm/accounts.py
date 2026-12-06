@@ -8,7 +8,9 @@ import time
 import uuid
 from pathlib import Path
 
-FIELDS = ("name", "broker", "kind", "login", "password", "server", "path")
+FIELDS = ("name", "broker", "kind", "login", "password", "server", "path", "platform", "metaapi_id", "region", "token")
+SECRETS = ("password", "token")      # stay in accounts.json, never sent to the browser
+REGIONS = ("new-york", "london", "singapore", "vint-hill")
 PERMISSION = ("real_allowed", "capital", "granted_at", "grant_id", "accept_unready")
 
 
@@ -31,9 +33,11 @@ class AccountStore:
 
     @staticmethod
     def public(a: dict) -> dict:
-        """Never send passwords to the browser."""
-        d = {k: a.get(k, "") for k in ("id",) + FIELDS if k != "password"}
+        """Never send passwords or tokens to the browser."""
+        d = {k: a.get(k, "") for k in ("id",) + FIELDS if k not in SECRETS}
+        d["platform"] = a.get("platform") or "mt5"
         d["has_password"] = bool(a.get("password"))
+        d["has_token"] = bool(a.get("token"))
         d.update({k: a.get(k, False if k in ("real_allowed", "accept_unready") else "") for k in PERMISSION
                   if k != "grant_id"})
         return d
@@ -49,7 +53,21 @@ class AccountStore:
         server = str(data.get("server", "")).strip()
         if not server:
             raise ValueError("اكتب اسم السيرفر (مثل اللي يطلع بنافذة تسجيل الدخول بـ MT5)")
-        return {
+        platform = data.get("platform") or "mt5"
+        if platform not in ("mt5", "metaapi"):
+            raise ValueError("طريقة الاتصال لازم تكون mt5 أو metaapi")
+        cloud = {}
+        if platform == "metaapi":
+            metaapi_id = str(data.get("metaapi_id", "")).strip()
+            if not metaapi_id or not all(c.isalnum() or c == "-" for c in metaapi_id):
+                raise ValueError("اكتب رقم الحساب بـ MetaApi (Account ID) من app.metaapi.cloud")
+            region = str(data.get("region") or "new-york").strip().lower()
+            if region not in REGIONS:
+                raise ValueError(f"المنطقة (region) لازم تكون وحدة من: {', '.join(REGIONS)}")
+            if not str(data.get("token", "")).strip():
+                raise ValueError("الصق الـ API token من app.metaapi.cloud (من صفحة API access)")
+            cloud = {"metaapi_id": metaapi_id, "region": region, "token": str(data["token"]).strip()}
+        return {**cloud, "platform": platform,
             "name": str(data.get("name") or f"{data.get('broker', 'JustMarkets')} {kind} {login}").strip()[:60],
             "broker": str(data.get("broker") or "JustMarkets").strip()[:40],
             "kind": kind, "login": login, "server": server,
@@ -83,11 +101,13 @@ class AccountStore:
             for i, a in enumerate(items):
                 if a["id"] == acc_id:
                     merged = {**a, **{k: v for k, v in data.items() if k in FIELDS}}
-                    if not data.get("password"):
-                        merged["password"] = a.get("password", "")  # keep old password if left empty
+                    for k in SECRETS:
+                        if not data.get(k):
+                            merged[k] = a.get(k, "")  # keep the old password / token if left empty
                     new = self.validate(merged)
                     new["id"] = acc_id
-                    same = all(new[k] == a.get(k) for k in ("kind", "login", "server"))
+                    same = all(new.get(k) == a.get(k) for k in ("kind", "login", "server", "metaapi_id")) \
+                        and new["platform"] == (a.get("platform") or "mt5")
                     if same:  # a permission belongs to one exact account; changing it cancels the permission
                         new.update({k: a[k] for k in PERMISSION if k in a})
                     items[i] = new

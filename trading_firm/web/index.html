@@ -88,14 +88,35 @@
           </select>
         </label>
       </div>
+      <label>طريقة الاتصال
+        <select name="platform" id="acc-platform">
+          <option value="mt5">برنامج MT5 على هذا الكمبيوتر (ويندوز)</option>
+          <option value="metaapi">MT5 سحابي عن طريق MetaApi (موبايل أندرويد، أي جهاز)</option>
+        </select>
+      </label>
+      <div class="cloud-only">
+        <p class="hint">بموقع <a href="https://app.metaapi.cloud" target="_blank" rel="noopener">app.metaapi.cloud</a>: ضيف حسابك JustMarkets (MT5) وخليه Deployed، وانسخ هنا الـ Account ID والمنطقة، والـ API token من صفحة API access.</p>
+        <label>رقم الحساب بـ MetaApi (Account ID)<input name="metaapi_id" dir="ltr" placeholder="مثلاً 1eda642a-a9a3-457c-99af-3bc5e8d5c4c9"></label>
+        <div class="row">
+          <label>المنطقة (region)
+            <select name="region">
+              <option value="new-york">new-york</option>
+              <option value="london">london</option>
+              <option value="singapore">singapore</option>
+              <option value="vint-hill">vint-hill</option>
+            </select>
+          </label>
+          <label>API token<input name="token" type="password" dir="ltr" placeholder="يبقى بس بهذا الجهاز"></label>
+        </div>
+      </div>
       <label>رقم الحساب (Login)<input name="login" inputmode="numeric" placeholder="مثلاً 2001234567" required dir="ltr"></label>
-      <label>كلمة السر<input name="password" type="password" placeholder="كلمة سر التداول (Master password)" dir="ltr"></label>
+      <label class="mt5-only">كلمة السر<input name="password" type="password" placeholder="كلمة سر التداول (Master password)" dir="ltr"></label>
       <label>السيرفر<input name="server" list="servers" placeholder="انسخه بالضبط من إيميل JustMarkets" required dir="ltr"></label>
       <datalist id="servers">
         <option value="JustMarkets-Demo">
         <option value="JustMarkets-Live">
       </datalist>
-      <label>مسار برنامج MT5 (اختياري)<input name="path" dir="ltr" placeholder="C:\Program Files\JustMarkets MetaTrader 5\terminal64.exe"></label>
+      <label class="mt5-only">مسار برنامج MT5 (اختياري)<input name="path" dir="ltr" placeholder="C:\Program Files\JustMarkets MetaTrader 5\terminal64.exe"></label>
       <p class="hint">🔒 الحساب ينحفظ <b>بس على جهازك</b> بملف <code>accounts.json</code>، وكلمة السر ما تنرسل لأي مكان غير برنامج MT5 اللي على جهازك.</p>
       <div class="row">
         <button class="btn primary" type="submit">💾 حفظ الحساب</button>

@@ -174,11 +174,11 @@ class Engine:
         return {"capital": capital, "profit": round(profit, 2), "available": round(capital + profit, 2)}
 
     def _run_live(self, account: dict, paper_balance) -> None:
-        from .broker_mt5 import MT5Broker  # imported here so the dashboard works without MT5
         from .broker_paper import PaperBroker
+        from .brokers import make_broker
 
         cfg = self.cfg()
-        live = MT5Broker(cfg)
+        live = make_broker(cfg, account)
         paper = paper_balance is not None
         broker = PaperBroker(live, paper_balance) if paper else live
         live.connect(account)
@@ -276,8 +276,8 @@ class Engine:
     def _history(self, cfg, account):
         """[(symbol, timeframe, bars dataframe, spec)] of real market history."""
         if account:
-            from .broker_mt5 import MT5Broker
-            live = MT5Broker(cfg)
+            from .brokers import make_broker
+            live = make_broker(cfg, account)
             live.connect(account)
             try:
                 out = []
@@ -380,8 +380,8 @@ class Engine:
         """Connect to MT5 with these details, read the account, disconnect."""
         if self.busy and self.mode in ("mt5", "paper"):
             raise RuntimeError("وقّف الشركة أول، بعدين اختبر حساب ثاني.")
-        from .broker_mt5 import MT5Broker
-        broker = MT5Broker(self.cfg())
+        from .brokers import make_broker
+        broker = make_broker(self.cfg(), account)
         broker.connect(account)
         try:
             acct = broker.account()

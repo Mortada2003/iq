@@ -119,7 +119,8 @@ def test_engine_trains_on_real_history_once(tmp_path):
     import shutil
     from firm.engine import Engine
     root = make_root(tmp_path)
-    shutil.copytree(ROOT / "data", root / "data")
+    (root / "data").mkdir()
+    shutil.copy(ROOT / "data" / "EURUSD_H1_2017-2018.csv", root / "data")   # only the file in git, not local downloads
     e = Engine(root)
     e.sleep = lambda s: e.stop_evt.is_set()          # run as fast as possible
     e.start_training(balance=5000, speed=0)
@@ -274,3 +275,96 @@ def test_server_api_and_origin_check(tmp_path):
             urllib.request.urlopen(base + "/../config.json")
     finally:
         srv.shutdown()
+
+
+# ---------------------------------------------------------------- MetaApi (MT5 in the cloud, for phones)
+def test_metaapi_broker_talks_like_mt5(tmp_path):
+    import fake_metaapi
+    from firm.broker_metaapi import MetaApiBroker
+    api = fake_metaapi.FakeMetaApi()
+    try:
+        cfg, _ = cfg_for(tmp_path, metaapi_base=api.url, metaapi_market=api.url)
+        acc = {"platform": "metaapi", "metaapi_id": fake_metaapi.ACCOUNT, "token": fake_metaapi.TOKEN, "region": "london"}
+        with pytest.raises(ConnectionError, match="401"):
+            MetaApiBroker(cfg).connect({**acc, "token": "wrong"})
+        with pytest.raises(ConnectionError, match="Account ID"):
+            MetaApiBroker(cfg).connect({**acc, "metaapi_id": "nope"})
+        b = MetaApiBroker(cfg)
+        b.connect(acc)
+        a = b.account()
+        assert a["mode"] == "demo" and a["login"] == 2001234567 and a["balance"] == 1000
+        s = b.spec("EURUSD")
+        assert s.tick_size == 0.00001 and s.tick_value == 1.0 and s.digits == 5
+        with pytest.raises(ValueError):
+            b.spec("XAUUSD")
+        # 2500 bars need 3 calls of at most 1000; the bar still forming is left out; broker time like MT5
+        df = b.bars("EURUSD", "H1", 2500)
+        candle_calls = [c for c in api.calls if "candles" in c[1]]
+        assert len(df) == 2500 and len(candle_calls) == 3
+        assert df["time"].is_monotonic_increasing and not df["time"].duplicated().any()
+        assert df["close"].iloc[-1] == api.candles[-2]["close"]          # last CLOSED bar
+        assert (df["time"].iloc[-1] - pd_ts(api.candles[-2]["time"])).total_seconds() == 2 * 3600
+        assert set(df.columns) >= {"time", "open", "high", "low", "close", "spread"}
+        # within the same hour nothing new can have closed: no extra request
+        b.bars("EURUSD", "H1", 600)
+        assert len([c for c in api.calls if "candles" in c[1]]) == 3
+        bid, ask = b.quote("EURUSD")
+        assert ask > bid
+        pid = b.open_position("EURUSD", 1, 0.05, bid - 0.002, bid + 0.004, "firm test")
+        assert isinstance(pid, int)
+        pos = b.my_positions()
+        assert [p.identifier for p in pos] == [pid] and pos[0].type == 0 and pos[0].volume == 0.05
+        assert b.closed_trades([pid]) == []                               # still open
+        api.close(pid, 12.0)
+        (t, profit, when), = b.closed_trades([pid])
+        assert t == pid and abs(profit - (12.0 - 0.5 - 0.5 - 0.1)) < 1e-9 and when is not None
+    finally:
+        api.stop()
+
+
+def pd_ts(x):
+    import pandas as pd
+    return pd.Timestamp(x)
+
+
+def test_engine_trades_through_metaapi(tmp_path):
+    import fake_metaapi
+    from firm.engine import Engine
+    api = fake_metaapi.FakeMetaApi()
+    try:
+        root = make_root(tmp_path)
+        cfg = json.loads((root / "config.json").read_text())
+        cfg.update(metaapi_base=api.url, metaapi_market=api.url)
+        (root / "config.json").write_text(json.dumps(cfg))
+        e = Engine(root)
+        acc = {"name": "phone", "kind": "demo", "login": "2001234567", "server": "JustMarkets-Demo",
+               "platform": "metaapi", "metaapi_id": fake_metaapi.ACCOUNT, "token": fake_metaapi.TOKEN, "region": "london"}
+        r = e.test_account(acc)
+        assert r["mode"] == "demo" and r["kind_matches"] and r["missing_symbols"] == []
+        e.start_mt5(acc)
+        assert wait_for(lambda: e.status == "running" and (e.account or {}).get("login") == 2001234567, 60)
+        e.stop()
+        assert e.status == "stopped"
+        # a real account saved as demo is refused, exactly like with the MT5 terminal
+        api.trade_mode = "ACCOUNT_TRADE_MODE_REAL"
+        e2 = Engine(root)
+        e2.start_mt5(acc)
+        assert wait_for(lambda: e2.status == "error") and "حقيقي" in e2.message
+    finally:
+        api.stop()
+
+
+def test_account_store_keeps_metaapi_token_secret(tmp_path):
+    from firm.accounts import AccountStore
+    s = AccountStore(tmp_path / "accounts.json")
+    a = s.add({"login": "2001234567", "server": "JustMarkets-Demo", "kind": "demo", "platform": "metaapi",
+               "metaapi_id": "1eda642a-a9a3", "region": "london", "token": "tok-secret"})
+    assert a["platform"] == "metaapi" and a["has_token"] and "token" not in a
+    assert "tok-secret" not in json.dumps(s.list())
+    s.update(a["id"], {"name": "phone", "token": ""})
+    assert s.get(a["id"])["token"] == "tok-secret"                  # empty field keeps the old token
+    with pytest.raises(ValueError):
+        s.add({"login": "1", "server": "x", "kind": "demo", "platform": "metaapi", "metaapi_id": "a", "token": ""})
+    with pytest.raises(ValueError):
+        s.add({"login": "1", "server": "x", "kind": "demo", "platform": "metaapi", "metaapi_id": "a", "token": "t",
+               "region": "mars"})
