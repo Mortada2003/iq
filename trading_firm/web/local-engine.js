@@ -684,7 +684,7 @@ class BrainStore {
 export class LocalEngine {
   constructor() {
     this.events = []; this.seq = 0; this.status = 'stopped'; this.message = 'متوقف'; this.account = null; this.timer = null;
-    this.mode = null; this.broker = null; this.dirty = false;
+    this.mode = null; this.broker = null; this.dirty = false; this.trainBalance = null;
     this.store = new BrainStore();
     this.company = new Company(null, (k, d) => this.push(k, d));
     this.ready = this.init();
@@ -747,6 +747,8 @@ export class LocalEngine {
       return;
     }
     this.mode = 'history'; this.status = 'running';
+    this.trainBalance = balance;
+    this.account = { login: 'TRAIN', server: 'تاريخ السوق الحقيقي', currency: 'USD', mode: 'history', balance, equity: balance, leverage: 0, name: 'تدريب' };
     this.message = `تدريب على السوق الحقيقي: ${this.span} (${CFG.timeframe}) - ${this.fresh} شمعة جديدة - رصيد وهمي ${balance.toLocaleString('en-US')}`;
     this.log(this.message);
     const perTick = speed > 0 ? Math.max(1, Math.round(speed / 20)) : 60;
@@ -813,7 +815,7 @@ export class LocalEngine {
     Object.values(blocked).forEach((a) => a.sort((x, y) => x - y));
     const rules = keeper.rules, b = co.book;
     return {
-      engine: { status: this.status, mode: this.mode, message: this.message, mode_name: this.mode ? SOURCE.history : '', real: false, budget: null,
+      engine: { status: this.status, mode: this.mode, message: this.message, mode_name: this.mode ? SOURCE.history : '', real: false, budget: null, train_balance: this.trainBalance,
         timeframe: CFG.timeframe, symbols: CFG.symbols, history_files: DATA.map((d) => `${d.symbol} ${d.tf}`), local: true, brain_where: this.store.where },
       account: this.account,
       positions: this.broker ? this.broker.list() : [],

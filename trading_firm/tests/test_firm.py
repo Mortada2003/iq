@@ -127,6 +127,7 @@ def test_engine_trains_on_real_history_once(tmp_path):
     snap = e.snapshot()
     json.dumps(snap, allow_nan=False)                 # must be valid JSON for the browser
     assert "خلص التدريب" in snap["engine"]["message"]
+    assert snap["engine"]["train_balance"] == 5000      # the dashboard knows which amount is training
     assert {f["name"] for f in snap["floors"]["makers"]} == {"TrendMaker", "MomentumMaker", "ReversalMaker",
                                                               "BreakoutMaker", "BandMaker"}
     assert snap["ceo"]["proposals"] > 0 and snap["track"]["history"]["trades"] > 0

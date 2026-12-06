@@ -136,8 +136,8 @@ function renderTop() {
   $('#acc-equity').textContent = a.equity !== undefined ? fmt(a.equity) + cur : '—';
   $('#acc-open').textContent = (positions || []).length;
   const busy = engine.status === 'running' || engine.status === 'connecting';
-  $('#btn-train').disabled = busy;
   $('#btn-stop').disabled = !busy;
+  renderTrainButton();
   // real money: the whole company turns gold so you always know
   const real = !!engine.real;
   document.body.classList.toggle('real-mode', real);
@@ -513,6 +513,32 @@ async function accountAction(btn, accounts) {
   }
 }
 
+// While training runs, typing a new amount turns the button into "start again with this amount".
+// It never interrupts live, paper or real-money trading: those are stopped only with the stop button.
+function trainState() {
+  const e = state?.engine || {};
+  const busy = e.status === 'running' || e.status === 'connecting';
+  const training = busy && e.mode === 'history';
+  const changed = training && e.train_balance != null && Number(e.train_balance) !== trainBalance();
+  return { busy, training, changed };
+}
+
+function renderTrainButton() {
+  const { busy, changed } = trainState();
+  const btn = $('#btn-train');
+  btn.disabled = busy && !changed;
+  btn.textContent = changed ? `🔁 ابدأ بـ ${fmt(trainBalance())}` : '🎓 تدريب';
+  btn.classList.toggle('primary', changed);
+  btn.classList.toggle('ghost', !changed);
+}
+
+async function startTraining(body) {
+  if (trainState().training) await api('POST', 'stop');
+  await api('POST', 'training/start', body);
+  const s = await api('GET', 'state?since=0');
+  if (s.engine.status === 'stopped' || s.engine.status === 'error') throw new Error(s.engine.message);
+}
+
 function trainBalance() {
   const v = Number($('#train-balance').value);
   return Number.isFinite(v) && v >= 10 ? v : 1000;
@@ -576,11 +602,11 @@ $('#btn-panel').addEventListener('click', () => document.body.classList.toggle('
 
 $('#btn-train').addEventListener('click', async () => {
   try {
-    await api('POST', 'training/start', { balance: trainBalance(), speed: Number($('#train-speed').value) });
+    await startTraining({ balance: trainBalance(), speed: Number($('#train-speed').value) });
     toast(`🎓 بدا التدريب على أسعار السوق الحقيقية برصيد وهمي ${fmt(trainBalance())}`);
   } catch (e) { toast(e.message, true); }
 });
-$('#train-balance').addEventListener('change', () => localStorage.setItem('train-balance', String(trainBalance())));
+$('#train-balance').addEventListener('input', () => { localStorage.setItem('train-balance', String(trainBalance())); renderTrainButton(); });
 if (localStorage.getItem('train-balance')) $('#train-balance').value = localStorage.getItem('train-balance');
 $('#btn-stop').addEventListener('click', async () => {
   try { await api('POST', 'stop'); toast('⏹ جاري الإيقاف...'); } catch (e) { toast(e.message, true); }

@@ -66,6 +66,7 @@ class Engine:
         self.mode = None             # history / paper / mt5
         self.real = False            # True only while trading a real-money account
         self.budget = None           # {"capital", "profit", "available"} while trading real money
+        self.train_balance = None    # the virtual balance the current training/paper run started with
         self.message = "متوقف"
         self.account = None
         self.account_name = ""
@@ -121,11 +122,13 @@ class Engine:
         speed = max(0.0, float(speed or 0))
         src = f"تاريخ حسابك {account.get('name', '')}" if account else "بيانات السوق الحقيقية المحفوظة"
         self._launch("history", "تدريب", f"تجهيز التدريب على {src}...", self._run_history, balance, speed, account)
+        self.train_balance = balance
 
     def start_paper(self, account: dict, balance=1000) -> None:
         balance = money(balance)
         self._launch("paper", account.get("name", ""), f"جاري الاتصال بـ MT5 للسوق المباشر ({account.get('server', '')})...",
                      self._run_live, account, balance)
+        self.train_balance = balance
 
     def start_mt5(self, account: dict) -> None:
         self._launch("mt5", account.get("name", ""), f"جاري الاتصال بـ MT5 ({account.get('server', '')})...",
@@ -432,6 +435,7 @@ class Engine:
             return clean({
                 "engine": {"status": self.status, "mode": self.mode, "message": self.message,
                            "mode_name": MODE_NAMES.get(self.mode, ""), "real": self.real, "budget": self.budget,
+                           "train_balance": self.train_balance,
                            "timeframe": cfg["timeframe"], "symbols": cfg["symbols"],
                            "history_files": [f"{s} {tf}" for s, tf, _ in bundled_history(self.root / "data")]},
                 "account": self.account,
