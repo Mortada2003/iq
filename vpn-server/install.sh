@@ -26,7 +26,7 @@ command -v apt-get >/dev/null || die "This script supports Ubuntu/Debian only."
 log "Installing packages (curl, qrencode, ufw, openssl)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq curl ca-certificates qrencode ufw openssl >/dev/null
+apt-get install -y -qq curl ca-certificates qrencode ufw openssl jq >/dev/null
 
 if ! command -v docker >/dev/null; then
   log "Installing Docker"
@@ -92,8 +92,11 @@ if [ "$UI_PUBLIC" = "yes" ]; then UI_BIND="0.0.0.0"; else UI_BIND="127.0.0.1"; f
 grep -q '^UI_BIND=' .env && sed -i "s/^UI_BIND=.*/UI_BIND=$UI_BIND/" .env || echo "UI_BIND=$UI_BIND" >>.env
 
 # ---------------------------------------------------------------- xray config
-log "Writing Xray config"
 mkdir -p xray
+if [ -f xray/config.json ] && [ "${RESET_XRAY:-no}" != "yes" ]; then
+  log "Keeping existing Xray config (users preserved). RESET_XRAY=yes to rebuild it."
+else
+log "Writing Xray config"
 umask 077
 cat >xray/config.json <<EOF
 {
@@ -104,7 +107,7 @@ cat >xray/config.json <<EOF
       "port": 443,
       "protocol": "vless",
       "settings": {
-        "clients": [ { "id": "$VLESS_UUID", "flow": "xtls-rprx-vision" } ],
+        "clients": [ { "id": "$VLESS_UUID", "flow": "xtls-rprx-vision", "email": "main" } ],
         "decryption": "none"
       },
       "streamSettings": {
@@ -151,6 +154,7 @@ cat >xray/config.json <<EOF
 EOF
 umask 022
 chmod 644 xray/config.json   # container user must read it; dir stays root-only below
+fi
 chmod 700 xray
 
 # ---------------------------------------------------------------- firewall
