@@ -17,7 +17,8 @@ ISO = "%Y-%m-%dT%H:%M:%S.000Z"
 
 
 class FakeMetaApi:
-    def __init__(self, trade_mode="ACCOUNT_TRADE_MODE_DEMO"):
+    def __init__(self, trade_mode="ACCOUNT_TRADE_MODE_DEMO", suffix=""):
+        self.suffix = suffix      # a real JustMarkets account names its symbols like EURUSD.m
         rows = [l.split(",") for l in DATA.read_text().strip().split("\n")[1:]]
         now = datetime.now(timezone.utc).replace(tzinfo=None, minute=0, second=0, microsecond=0)
         first = now - timedelta(hours=len(rows))       # the last bar (first + n-1 hours) closed at `now`
@@ -79,6 +80,12 @@ class FakeMetaApi:
                 if not u.path.startswith(prefix):
                     return self._send(404, {"id": 1, "error": "NotFoundError", "message": "Account not found"})
                 p = u.path[len(prefix):]
+                if api.suffix:          # only the suffixed name exists on this account
+                    if "/symbols/EURUSD/" in p:
+                        return self._send(404, {"id": 1, "error": "NotFoundError", "message": "Specification not found"})
+                    p = p.replace("/symbols/EURUSD" + api.suffix + "/", "/symbols/EURUSD/")
+                if p == "/symbols":
+                    return self._send(200, ["EURUSDT", "EURUSD" + api.suffix, "XAUUSD" + api.suffix, "GBPUSD" + api.suffix])
                 with api.lock:
                     bid, ask = api.price()
                     if p == "/account-information":
@@ -101,6 +108,9 @@ class FakeMetaApi:
                         return self._send(200, api.deals.get(p.rsplit("/", 1)[1], []))
                     if p == "/trade" and method == "POST":
                         b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                        if b["symbol"] != "EURUSD" + api.suffix:
+                            return self._send(200, {"numericCode": 10013, "stringCode": "TRADE_RETCODE_INVALID",
+                                                    "message": "Invalid symbol"})
                         pid = api.next_id
                         api.next_id += 1
                         buy = b["actionType"] == "ORDER_TYPE_BUY"

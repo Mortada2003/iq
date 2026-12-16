@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace as NS
 
 import pandas as pd
 
@@ -23,6 +24,7 @@ class MT5Broker:
             raise ImportError("MetaTrader5 package missing. It works on Windows only:  pip install MetaTrader5")
         self.cfg = cfg
         self.magic = cfg["magic"]
+        self.names = {}       # firm's symbol -> this account's name for it (real JustMarkets: EURUSD -> EURUSD.m)
 
     def connect(self, account: dict = None) -> None:
         """account: {"login", "password", "server", "path"} - empty fields use the open terminal."""
@@ -46,17 +48,29 @@ class MT5Broker:
         return {"login": a.login, "server": a.server, "currency": a.currency, "balance": a.balance,
                 "equity": a.equity, "mode": MODES.get(a.trade_mode, "real"), "leverage": a.leverage}
 
-    def spec(self, symbol: str) -> SymbolSpec:
-        if not mt5.symbol_select(symbol, True):
+    def _sym(self, symbol: str) -> str:
+        if symbol in self.names:
+            return self.names[symbol]
+        name = symbol if mt5.symbol_info(symbol) is not None else None
+        if name is None:
+            from .brokers import pick_symbol
+            name = pick_symbol(symbol, [x.name for x in (mt5.symbols_get() or [])])
+        if name is None or not mt5.symbol_select(name, True):
             raise ValueError(f"Symbol {symbol} not found. Check the exact name in Market Watch (e.g. EURUSD.m).")
-        s = mt5.symbol_info(symbol)
+        if name != symbol:
+            print(f"  {symbol} = {name} on this account")
+        self.names[symbol] = name
+        return name
+
+    def spec(self, symbol: str) -> SymbolSpec:
+        s = mt5.symbol_info(self._sym(symbol))
         return SymbolSpec(point=s.point, tick_size=s.trade_tick_size, tick_value=s.trade_tick_value,
                           volume_min=s.volume_min, volume_max=s.volume_max, volume_step=s.volume_step,
                           stops_level=s.trade_stops_level, digits=s.digits)
 
     def bars(self, symbol: str, timeframe: str, count: int) -> pd.DataFrame:
         """Closed bars only (position 1 skips the bar that is still forming)."""
-        rates = mt5.copy_rates_from_pos(symbol, getattr(mt5, TF[timeframe]), 1, count)
+        rates = mt5.copy_rates_from_pos(self._sym(symbol), getattr(mt5, TF[timeframe]), 1, count)
         if rates is None or len(rates) == 0:
             return pd.DataFrame()
         df = pd.DataFrame(rates)
@@ -64,14 +78,22 @@ class MT5Broker:
         return df
 
     def quote(self, symbol: str):
-        t = mt5.symbol_info_tick(symbol)
+        t = mt5.symbol_info_tick(self._sym(symbol))
         return t.bid, t.ask
 
     def my_positions(self):
-        return [p for p in (mt5.positions_get() or []) if p.magic == self.magic]
+        back = {v: k for k, v in self.names.items()}
+        out = []
+        for p in mt5.positions_get() or []:
+            if p.magic != self.magic:
+                continue
+            if p.symbol in back:   # show the firm its own symbol name
+                p = NS(**{**p._asdict(), "symbol": back[p.symbol]})
+            out.append(p)
+        return out
 
     def open_position(self, symbol, direction, volume, sl, tp, comment=""):
-        info = mt5.symbol_info(symbol)
+        info = mt5.symbol_info(self._sym(symbol))
         bid, ask = self.quote(symbol)
         price = ask if direction > 0 else bid
         min_gap = (info.trade_stops_level + 1) * info.point
@@ -79,7 +101,7 @@ class MT5Broker:
             print(f"  ! stop too close for broker rules ({symbol})")
             return None
         req = {
-            "action": mt5.TRADE_ACTION_DEAL, "symbol": symbol, "volume": float(volume),
+            "action": mt5.TRADE_ACTION_DEAL, "symbol": self._sym(symbol), "volume": float(volume),
             "type": mt5.ORDER_TYPE_BUY if direction > 0 else mt5.ORDER_TYPE_SELL,
             "price": price, "sl": round(sl, info.digits), "tp": round(tp, info.digits),
             "deviation": 20, "magic": self.magic, "comment": comment[:31],
@@ -100,7 +122,7 @@ class MT5Broker:
 
     def _position_id(self, symbol, comment, fallback):
         for _ in range(5):
-            for p in mt5.positions_get(symbol=symbol) or []:
+            for p in mt5.positions_get(symbol=self._sym(symbol)) or []:
                 if p.magic == self.magic and p.comment and comment.startswith(p.comment[:20]):
                     return p.identifier
             time.sleep(0.3)

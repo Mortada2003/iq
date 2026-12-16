@@ -40,6 +40,7 @@ class MetaApiBroker:
         self.base, self.market = base, market   # tests point these at a fake server
         self.candles = {}                        # (symbol, timeframe) -> DataFrame of closed bars
         self._acct = (0.0, None)
+        self.names = {}                          # firm's symbol -> this account's name for it (EURUSD -> EURUSD.m)
 
     # ------------------------------------------------------------------ http
     def _call(self, method: str, url: str, body: dict = None, tries: int = 4):
@@ -109,14 +110,38 @@ class MetaApiBroker:
         self._acct = (time.time(), out)
         return dict(out)
 
-    def spec(self, symbol: str) -> SymbolSpec:
+    def _spec_of(self, name: str):
         try:
-            s = self._get(f"/symbols/{urllib.parse.quote(symbol)}/specification")
+            return self._get(f"/symbols/{urllib.parse.quote(name)}/specification")
         except LookupError:
-            raise ValueError(f"Symbol {symbol} not found. Check the exact name at your broker (e.g. EURUSD.m).")
+            return None
+
+    def _sym(self, symbol: str) -> str:
+        """This account's name for a symbol. Real accounts often add a suffix (EURUSD.m), found from the symbol list."""
+        if symbol in self.names:
+            return self.names[symbol]
+        name = symbol if self._spec_of(symbol) else None
+        if name is None:
+            from .brokers import pick_symbol
+            try:
+                listed = self._get("/symbols") or []
+            except LookupError:
+                listed = []
+            name = pick_symbol(symbol, [x.get("symbol") if isinstance(x, dict) else x for x in listed])
+        if name is None:
+            raise ValueError(f"الرمز {symbol} مو موجود بهذا الحساب. شوف اسمه الدقيق بـ MT5 (مثلاً EURUSD.m) "
+                             f"واكتبه بالإعدادات.")
+        if name != symbol:
+            print(f"  {symbol} = {name} on this account")
+        self.names[symbol] = name
+        return name
+
+    def spec(self, symbol: str) -> SymbolSpec:
+        name = self._sym(symbol)
+        s = self._spec_of(name)
         if not s:
-            raise ValueError(f"Symbol {symbol} not found. Check the exact name at your broker (e.g. EURUSD.m).")
-        p = self._get(f"/symbols/{urllib.parse.quote(symbol)}/current-price") or {}
+            raise ValueError(f"MetaApi ما عطى مواصفات الرمز {name}.")
+        p = self._get(f"/symbols/{urllib.parse.quote(name)}/current-price") or {}
         point = float(s.get("point") or s.get("tickSize"))
         return SymbolSpec(point=point, tick_size=float(s.get("tickSize") or point),
                           tick_value=float(p.get("profitTickValue") or p.get("lossTickValue") or 1.0),
@@ -129,7 +154,7 @@ class MetaApiBroker:
         if start is not None:
             qs["startTime"] = start.strftime("%Y-%m-%dT%H:%M:%S.000Z")
         url = (f"{self.market}/users/current/accounts/{self.account_id}/historical-market-data/symbols/"
-               f"{urllib.parse.quote(symbol)}/timeframes/{TF[timeframe]}/candles?{urllib.parse.urlencode(qs)}")
+               f"{urllib.parse.quote(self._sym(symbol))}/timeframes/{TF[timeframe]}/candles?{urllib.parse.urlencode(qs)}")
         return self._call("GET", url) or []
 
     def bars(self, symbol: str, timeframe: str, count: int) -> pd.DataFrame:
@@ -168,15 +193,15 @@ class MetaApiBroker:
         return new.drop(columns="utc").tail(count).reset_index(drop=True)
 
     def quote(self, symbol: str):
-        p = self._get(f"/symbols/{urllib.parse.quote(symbol)}/current-price")
+        p = self._get(f"/symbols/{urllib.parse.quote(self._sym(symbol))}/current-price")
         return float(p["bid"]), float(p["ask"])
 
     def my_positions(self):
-        out = []
+        out, back = [], {v: k for k, v in self.names.items()}
         for p in self._get("/positions") or []:
             if p.get("magic") != self.magic:
                 continue
-            out.append(NS(identifier=int(p["id"]) if str(p["id"]).isdigit() else p["id"], symbol=p["symbol"],
+            out.append(NS(identifier=int(p["id"]) if str(p["id"]).isdigit() else p["id"], symbol=back.get(p["symbol"], p["symbol"]),
                           type=0 if p.get("type") == "POSITION_TYPE_BUY" else 1, volume=float(p["volume"]),
                           price_open=float(p["openPrice"]), sl=p.get("stopLoss"), tp=p.get("takeProfit"),
                           profit=float(p.get("profit", 0)), magic=p.get("magic"), comment=p.get("comment", "")))
@@ -190,7 +215,7 @@ class MetaApiBroker:
         if abs(price - sl) < min_gap or abs(tp - price) < min_gap:
             print(f"  ! stop too close for broker rules ({symbol})")
             return None
-        body = {"actionType": "ORDER_TYPE_BUY" if direction > 0 else "ORDER_TYPE_SELL", "symbol": symbol,
+        body = {"actionType": "ORDER_TYPE_BUY" if direction > 0 else "ORDER_TYPE_SELL", "symbol": self._sym(symbol),
                 "volume": float(volume), "stopLoss": round(sl, s.digits), "takeProfit": round(tp, s.digits),
                 "comment": comment[:26], "magic": self.magic}
         try:

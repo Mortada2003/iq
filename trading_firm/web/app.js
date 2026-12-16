@@ -467,6 +467,7 @@ async function accountAction(btn, accounts) {
       out.innerHTML = `<div class="good">✅ تم الاتصال: ${esc(r.server)} · ${MODE_AR[r.mode]}</div>
         <div>الرصيد: <b dir="ltr">${fmt(r.balance)} ${esc(r.currency)}</b> · الرافعة 1:${r.leverage}</div>
         ${r.kind_matches ? '' : `<div class="bad">⚠️ سجلته كـ ${MODE_AR[acc.kind]} بس هو حساب ${MODE_AR[r.mode]}! صحح النوع.</div>`}
+        ${Object.entries(r.names || {}).some(([k, v]) => k !== v) ? `<div class="hint">🔎 أسماء الرموز بهذا الحساب: <span dir="ltr">${esc(Object.entries(r.names).filter(([k, v]) => k !== v).map(([k, v]) => k + ' → ' + v).join(', '))}</span> (الشركة تستعملها تلقائياً)</div>` : ''}
         ${r.missing_symbols.length ? `<div class="warn">⚠️ هاي الرموز ما موجودة بهذا الحساب: <span dir="ltr">${esc(r.missing_symbols.join(', '))}</span>. غيّر "symbols" بملف config.json لنفس الأسماء اللي بـ Market Watch.</div>` : ''}`;
     } else if (act === 'start') {
       await api('POST', `accounts/${id}/start`);

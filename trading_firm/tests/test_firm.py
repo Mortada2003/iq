@@ -327,6 +327,58 @@ def pd_ts(x):
     return pd.Timestamp(x)
 
 
+def test_metaapi_finds_suffixed_symbols_on_a_real_account(tmp_path):
+    """Real JustMarkets accounts call EURUSD 'EURUSD.m': the firm still says EURUSD, the broker sends EURUSD.m."""
+    import fake_metaapi
+    from firm.broker_metaapi import MetaApiBroker
+    from firm.brokers import pick_symbol
+    assert pick_symbol("EURUSD", ["EURUSDT", "EURUSD.m"]) == "EURUSD.m"
+    assert pick_symbol("EURUSD", ["EURUSD", "EURUSD.m"]) == "EURUSD"
+    assert pick_symbol("EURUSD", ["EURUSDCHF"]) is None
+    assert pick_symbol("XAUUSD", ["XAUUSDm", "XAUUSD.ecn"]) == "XAUUSDm"
+    assert pick_symbol("XAUUSD", ["GOLD.m"]) == "GOLD.m"
+    api = fake_metaapi.FakeMetaApi("ACCOUNT_TRADE_MODE_REAL", suffix=".m")
+    try:
+        cfg, _ = cfg_for(tmp_path, metaapi_base=api.url, metaapi_market=api.url)
+        b = MetaApiBroker(cfg)
+        b.connect({"metaapi_id": fake_metaapi.ACCOUNT, "token": fake_metaapi.TOKEN, "region": "london"})
+        assert b.account()["mode"] == "real"
+        assert b.spec("EURUSD").digits == 5 and b.names == {"EURUSD": "EURUSD.m"}
+        assert len(b.bars("EURUSD", "H1", 300)) == 300
+        bid, ask = b.quote("EURUSD")
+        pid = b.open_position("EURUSD", -1, 0.01, ask + 0.002, ask - 0.004, "first real")
+        assert pid is not None and api.positions[str(pid)]["symbol"] == "EURUSD.m"
+        pos, = b.my_positions()
+        assert pos.symbol == "EURUSD" and pos.type == 1                  # the firm's own name again
+    finally:
+        api.stop()
+
+
+def test_engine_starts_real_money_only_with_permission(tmp_path):
+    import fake_metaapi
+    from firm.engine import Engine
+    api = fake_metaapi.FakeMetaApi("ACCOUNT_TRADE_MODE_REAL", suffix=".m")
+    try:
+        root = make_root(tmp_path)
+        cfg = json.loads((root / "config.json").read_text())
+        cfg.update(metaapi_base=api.url, metaapi_market=api.url)
+        (root / "config.json").write_text(json.dumps(cfg))
+        acc = {"name": "real", "kind": "real", "login": "2001234567", "server": "JustMarkets-Live",
+               "platform": "metaapi", "metaapi_id": fake_metaapi.ACCOUNT, "token": fake_metaapi.TOKEN, "region": "london"}
+        r = Engine(root).test_account(acc)
+        assert r["mode"] == "real" and r["missing_symbols"] == [] and r["names"] == {"EURUSD": "EURUSD.m"}
+        e = Engine(root)
+        e.start_mt5(acc)                                                  # no permission yet
+        assert wait_for(lambda: e.status == "error") and "إذن" in e.message and not e.real
+        e2 = Engine(root)
+        e2.start_mt5({**acc, "real_allowed": True, "capital": 50, "accept_unready": True, "grant_id": "g1"})
+        assert wait_for(lambda: e2.status == "running", 60)
+        assert e2.real and e2.budget["capital"] == 50
+        e2.stop()
+    finally:
+        api.stop()
+
+
 def test_engine_trades_through_metaapi(tmp_path):
     import fake_metaapi
     from firm.engine import Engine

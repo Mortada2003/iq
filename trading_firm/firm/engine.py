@@ -395,7 +395,7 @@ class Engine:
             broker.shutdown()
         real_mode = "demo" if acct["mode"] in ("demo", "contest") else "real"
         return clean({**acct, "mode": real_mode, "kind_matches": real_mode == account.get("kind", real_mode),
-                      "missing_symbols": missing})
+                      "missing_symbols": missing, "names": dict(getattr(broker, "names", {}))})
 
     # ------------------------------------------------------------------ view
     def knowledge(self, agent="", kind="", before=0, limit=200) -> dict:
